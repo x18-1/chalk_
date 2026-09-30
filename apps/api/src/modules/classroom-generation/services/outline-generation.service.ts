@@ -9,7 +9,7 @@ import {
   type GenerationClaimContext,
   streamWithAbort,
 } from './classroom-generation.types';
-import { OutlineStreamParser } from './outline-stream-parser';
+import { OutlineStreamParser, OutlineValidationError, type OutlineGenerationDiagnostic } from './outline-stream-parser';
 
 const MAX_STREAM_ATTEMPTS = 3;
 
@@ -41,14 +41,24 @@ export class OutlineGenerationService {
     }
 
     let lastError: unknown;
+    let lastDiagnostic: (OutlineGenerationDiagnostic & {
+      modelDone?: boolean;
+      stopReason?: string;
+      errorCode?: string;
+    }) | undefined;
     for (let attempt = 1; attempt <= MAX_STREAM_ATTEMPTS; attempt += 1) {
+      let parser: OutlineStreamParser | undefined;
+      let modelDone = false;
+      let stopReason: string | undefined;
       try {
-        const parser = new OutlineStreamParser(draftContext.media);
+        parser = new OutlineStreamParser(draftContext.media);
         let modelProviderId: string | null = null;
         let modelId: string | null = null;
         for await (const event of streamWithAbort(this.stream(context, prompt), context.signal)) {
           context.signal.throwIfAborted();
           if (event.type === 'done') {
+            modelDone = true;
+            stopReason = event.stopReason;
             modelProviderId = event.providerId;
             modelId = event.modelId;
             continue;
@@ -81,6 +91,21 @@ export class OutlineGenerationService {
       } catch (error) {
         context.signal.throwIfAborted();
         lastError = error;
+        const parserDiagnostic = error instanceof OutlineValidationError
+          ? error.diagnostic
+          : parser?.diagnostic('stream') ?? {
+              phase: 'stream' as const,
+              outlinesParsed: 0,
+              languageDirectivePresent: false,
+              courseTitlePresent: false,
+              streamBytes: 0,
+            };
+        lastDiagnostic = {
+          ...parserDiagnostic,
+          modelDone,
+          ...(stopReason ? { stopReason } : {}),
+          errorCode: error instanceof ApiError ? error.code : undefined,
+        };
         if (error instanceof ApiError && error.code === 'CLASSROOM_OUTLINE_TYPE_UNSUPPORTED') break;
         if (attempt < MAX_STREAM_ATTEMPTS) {
           eventOrder = await this.appendEvent(context, eventOrder, {
@@ -94,6 +119,7 @@ export class OutlineGenerationService {
     await this.appendEvent(context, eventOrder, {
       type: 'error',
       error: 'Unable to generate a valid classroom outline',
+      ...(lastDiagnostic ? { diagnostic: lastDiagnostic } : {}),
     });
     throw lastError instanceof Error
       ? lastError

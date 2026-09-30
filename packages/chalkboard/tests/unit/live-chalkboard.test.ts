@@ -29,6 +29,8 @@ describe('live Chalkboard module', () => {
       action: { type: 'wb_draw_latex', elementId: 'balance-formula' },
       state: { open: true, elements: [expect.objectContaining({ latex: 'x + 3 = 8' })] },
     });
+    if (!drawn.ok) return;
+    expect(describeChalkboardState(drawn.state)).toContain('bounds x=120, y=90, width=420, height=80');
   });
 
   it('rejects unknown element mutations and overlapping element identities', () => {

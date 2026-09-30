@@ -60,6 +60,8 @@
 | Agent 平台首批集成计划 | [plan/plan-agent-platform-integration.md](plan/plan-agent-platform-integration.md) | Historical；Context7、Skills 和 Subagent 首批接线已完成，最终边界见各 Accepted Spec |
 | Agent Tools 测试 | [runbooks/tools-testing.md](runbooks/tools-testing.md) | Accepted + Partial；单测、API 集成和 MinIO Read 集成已覆盖，质量 CI 已定义、远端首次执行待确认 |
 | Chalkboard V3 发布验证 | [runbooks/chalkboard-v3-release-validation.md](runbooks/chalkboard-v3-release-validation.md) | Accepted + Partial；确定性、API 集成和 Chromium 门禁已定义，真实 Provider eval 保持人工发布门禁 |
+| Chalk 教学评估系统 | [spec/eval-system.md](spec/eval-system.md) | Accepted + Partial；课堂编排、回答、大纲语言和白板评估已接入，真实 Provider 评估按需运行 |
+| Chalk 教学评估运行 | [runbooks/eval.md](runbooks/eval.md) | Accepted + Partial；本地 dry-run、真实 Provider 运行和白板截图流程已定义 |
 | Memory 系统分支现场 | [handoff/memory-system.md](handoff/memory-system.md) | Ready for review / merge；DeepTutor 风格三层记忆、后台 consolidation worker、工具和 Workbench 已实现 |
 | 主分支最新交接 | [handoff/handoff_8-28.md](handoff/handoff_8-28.md) | Accepted；V3 合并后的 `main` 基线、平台先决工作与接手入口 |
 | Tools → MCP 交接 | [handoff/tools-foundation-to-mcp.md](handoff/tools-foundation-to-mcp.md) | Ready for next phase；记录当前 Tools/Read 状态和 MCP 接手边界 |

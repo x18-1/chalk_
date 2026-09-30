@@ -109,7 +109,7 @@ describe('Prompt module interface', () => {
       sourceRepository: 'OpenMAIC',
       sourceCommit: '1466a55eef9e31e229a0e2e60a0811020d7b06e2',
       files: {
-        'system.en.md': '813240c132acfe63007ddcf3dd764b47b5ad1d7b5005d47361ede3aa42614c65',
+        'system.en.md': '9a5af0d5c58877054065725977f530cee9dba99efbdf393f736d524dcc965845',
         'user.en.md': '79fe5ce9a64dc63f174bd1c99dd3e4f1feb2a00e2797edc2a11abc5ac2d6f9ff',
       },
     });

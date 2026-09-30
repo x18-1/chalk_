@@ -5,6 +5,7 @@
 
 当前套件：
 
+- [`chalkboard`](chalkboard/README.md)：课堂编排、课堂 Agent 回答、课程大纲语言和白板布局评估。
 - [`chalkboard-v3`](chalkboard-v3/README.md)：V3 生成、Interactive、讨论和媒体 smoke。
 
 所有案例必须使用合成教学输入，不得包含真实学生信息。运行结果默认写入被忽略的 `evals/runs/`；评审后只

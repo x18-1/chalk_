@@ -319,11 +319,13 @@ Rules:
 
 ### quizConfig Structure
 
+`questionTypes` is restricted to these values: `single` (single-choice), `multiple` (multiple-choice), and `text` (free-response). Do not output `short_answer`, `true_false`, `fill_blank`, or any other value.
+
 ```json
 {
   "questionCount": 2,
   "difficulty": "easy" | "medium" | "hard",
-  "questionTypes": ["single", "multiple", "short_answer"]
+  "questionTypes": ["single", "multiple", "text"]
 }
 ```
 

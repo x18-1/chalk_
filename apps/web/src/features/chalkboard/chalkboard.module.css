@@ -600,11 +600,12 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .liveChalkboardActions { display: flex; align-items: center; gap: 3px; }
 .liveChalkboardActions button { display: grid; width: 29px; height: 29px; color: var(--chalk-stone); place-items: center; cursor: pointer; background: transparent; border: 0; border-radius: 5px; }
 .liveChalkboardActions button:hover { color: var(--chalk-ink); background: var(--chalk-paper-soft); }
-.liveChalkboardCanvas { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; color: var(--chalk-stone); flex-direction: column; background-image: radial-gradient(var(--chalk-border-light) 1px, transparent 1px); background-size: 22px 22px; }
-.liveChalkboardCanvas svg { width: 100%; height: 100%; color: var(--chalk-ink); pointer-events: none; }
+.liveChalkboardCanvas { position: relative; container-type: size; display: flex; min-width: 0; min-height: 0; flex: 1; align-items: center; justify-content: center; padding: 12px; overflow: hidden; color: var(--chalk-stone); background: var(--chalk-paper-soft); }
+.liveChalkboardStage { position: relative; width: min(100%, 177.7778cqh); aspect-ratio: 16 / 9; overflow: hidden; background-color: var(--chalk-paper); background-image: radial-gradient(var(--chalk-border-light) 1px, transparent 1px); background-size: 22px 22px; box-shadow: inset 0 0 0 1px var(--chalk-border-light); }
+.liveChalkboardStage > svg { position: absolute; z-index: 1; width: 100%; height: 100%; color: var(--chalk-ink); pointer-events: none; inset: 0; }
 .liveChalkboardAuthoredLayer { position: absolute; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; }
 .liveChalkboardAuthoredElement { position: absolute; min-width: 80px; box-sizing: border-box; padding: 8px 10px; overflow: auto; color: var(--chalk-ink); font-size: clamp(12px, 1.5vw, 22px); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(255, 253, 249, .9); border: 1px solid var(--chalk-border-light); border-radius: 6px; animation: liveChalkboardWriteIn .24s ease-out both; }
-.liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_text"], .liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_latex"] { overflow: visible; background: rgba(255, 253, 249, .72); border-color: transparent; }
+.liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_text"], .liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_latex"] { overflow: hidden; background: rgba(255, 253, 249, .9); border-color: transparent; }
 .liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_code"] { padding: 0; overflow: hidden; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: clamp(10px, 1.2vw, 16px); background: #292826; border-color: #3b3936; }
 .liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_code"] pre { height: 100%; box-sizing: border-box; margin: 0; padding: 10px 12px; overflow: auto; color: #f7f1e8; font: inherit; white-space: pre; }
 .liveChalkboardCodeLabel { display: block; padding: 5px 10px; color: #c9beb1; font-size: 10px; line-height: 1.3; background: #211f1e; border-bottom: 1px solid #3b3936; }
@@ -612,8 +613,9 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .liveChalkboardAuthoredElement[data-shape="circle"] { border-radius: 50%; }
 .liveChalkboardAuthoredElement[data-shape="triangle"] { background: var(--chalk-clay); border: 0; border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .liveChalkboardShapeLabel { color: var(--chalk-ink); font-size: 12px; }
-.liveChalkboardLatex { display: grid; min-height: inherit; align-items: center; overflow: visible; }
-.liveChalkboardLatex :global(.katex-display) { margin: 0; overflow: visible; }
+.liveChalkboardLatex { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; overflow: hidden; font-size: clamp(14px, 2.8cqw, 32px); }
+.liveChalkboardLatexContent { display: inline-block; width: max-content; flex: 0 0 auto; transform-origin: center; white-space: nowrap; }
+.liveChalkboardLatex :global(.katex-display) { width: max-content; margin: 0; overflow: visible; }
 .liveChalkboardTable { width: 100%; height: 100%; overflow: hidden; border-collapse: collapse; background: rgba(255, 253, 249, .96); }
 .liveChalkboardTable td { padding: 5px 7px; color: var(--chalk-ink); font-size: clamp(9px, 1vw, 13px); text-align: center; border: 1px solid var(--chalk-border); }
 .liveChalkboardChart { width: 100%; height: 100%; min-height: 120px; overflow: visible; }

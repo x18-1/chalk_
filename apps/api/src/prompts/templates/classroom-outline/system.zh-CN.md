@@ -319,11 +319,13 @@ keyPoints示例：
 
 ### quizConfig结构
 
+`questionTypes` 只能使用以下值：`single`（单选题）、`multiple`（多选题）和 `text`（文本作答/简答题）。不要输出 `short_answer`、`true_false`、`fill_blank` 或其他值。
+
 ```json
 {
   "questionCount": 2,
   "difficulty": "easy" | "medium" | "hard",
-  "questionTypes": ["single", "multiple", "short_answer"]
+  "questionTypes": ["single", "multiple", "text"]
 }
 ```
 

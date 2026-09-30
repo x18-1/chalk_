@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
 import { Minimize2, Presentation } from "lucide-react";
 import type { Action } from "@chalk/chalkboard";
@@ -17,18 +17,22 @@ function elementKey(action: Action) {
 function actionPosition(action: Action): React.CSSProperties {
   const x = typeof action.x === "number" ? action.x : 40;
   const y = typeof action.y === "number" ? action.y : 40;
-  const width = typeof action.width === "number" ? action.width : 260;
-  const height = typeof action.height === "number" ? action.height : 100;
+  const defaultWidth = action.type === "wb_draw_code" ? 500 : 400;
+  const defaultHeight = action.type === "wb_draw_latex" ? 80 : action.type === "wb_draw_code" ? 300 : 100;
+  const width = typeof action.width === "number" ? action.width : defaultWidth;
+  const height = typeof action.height === "number" ? action.height : defaultHeight;
   return {
     left: `${x / 10}%`,
     top: `${y / 5.625}%`,
     width: `${width / 10}%`,
-    minHeight: `${height / 5.625}%`,
+    height: `${height / 5.625}%`,
   };
 }
 
 function LatexElement({ action }: { action: Action }) {
   const latex = typeof action.latex === "string" ? action.latex : "";
+  const innerRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
   const markup = useMemo(() => sanitizeClassroomMarkup(katex.renderToString(latex, {
     displayMode: true,
     output: "htmlAndMathml",
@@ -36,7 +40,31 @@ function LatexElement({ action }: { action: Action }) {
     throwOnError: false,
     trust: false,
   })), [latex]);
-  return <div className={styles.liveChalkboardLatex} role="img" aria-label={`数学公式：${latex}`} dangerouslySetInnerHTML={{ __html: markup }} />;
+  const width = typeof action.width === "number" ? action.width : 400;
+  const height = typeof action.height === "number" ? action.height : 80;
+
+  useLayoutEffect(() => {
+    const inner = innerRef.current;
+    if (!inner) return;
+    const naturalWidth = inner.scrollWidth;
+    const naturalHeight = inner.scrollHeight;
+    if (naturalWidth > 0 && naturalHeight > 0) {
+      // Match the reference renderer: fit the formula to its authored box,
+      // scaling both down for long expressions and up for short ones.
+      setScale(Math.min(1.5, width / naturalWidth, height / naturalHeight));
+    }
+  }, [height, markup, width]);
+
+  return (
+    <div className={styles.liveChalkboardLatex} role="img" aria-label={`数学公式：${latex}`}>
+      <div
+        ref={innerRef}
+        className={styles.liveChalkboardLatexContent}
+        style={{ transform: `scale(${scale})` }}
+        dangerouslySetInnerHTML={{ __html: markup }}
+      />
+    </div>
+  );
 }
 
 function TableElement({ action }: { action: Action }) {
@@ -154,16 +182,18 @@ export function LiveChalkboardSurface({ elements, onClose }: {
         </div>
       </header>
       <div className={styles.liveChalkboardCanvas}>
-        {!elements.length ? <div className={styles.liveChalkboardEmpty}><span>实时黑板已打开</span><p>课堂 Agent 正在准备板书。</p></div> : null}
-        <svg viewBox="0 0 1000 562.5" role="img" aria-label="实时黑板图示">
-          <defs>
-            <marker id="chalkboard-arrow-end" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="context-stroke" /></marker>
-            <marker id="chalkboard-arrow-start" markerWidth="8" markerHeight="8" refX="1" refY="4" orient="auto-start-reverse"><path d="M8,0 L0,4 L8,8 Z" fill="context-stroke" /></marker>
-          </defs>
-          {elements.filter((action) => action.type === "wb_draw_line").map((action) => <AuthoredChalkboardElement key={elementKey(action)} action={action} />)}
-        </svg>
-        <div className={styles.liveChalkboardAuthoredLayer} aria-label="实时黑板内容">
-          {elements.filter((action) => action.type !== "wb_draw_line").map((action) => <AuthoredChalkboardElement key={elementKey(action)} action={action} />)}
+        <div className={styles.liveChalkboardStage}>
+          {!elements.length ? <div className={styles.liveChalkboardEmpty}><span>实时黑板已打开</span><p>课堂 Agent 正在准备板书。</p></div> : null}
+          <svg viewBox="0 0 1000 562.5" role="img" aria-label="实时黑板图示">
+            <defs>
+              <marker id="chalkboard-arrow-end" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="context-stroke" /></marker>
+              <marker id="chalkboard-arrow-start" markerWidth="8" markerHeight="8" refX="1" refY="4" orient="auto-start-reverse"><path d="M8,0 L0,4 L8,8 Z" fill="context-stroke" /></marker>
+            </defs>
+            {elements.filter((action) => action.type === "wb_draw_line").map((action) => <AuthoredChalkboardElement key={elementKey(action)} action={action} />)}
+          </svg>
+          <div className={styles.liveChalkboardAuthoredLayer} aria-label="实时黑板内容">
+            {elements.filter((action) => action.type !== "wb_draw_line").map((action) => <AuthoredChalkboardElement key={elementKey(action)} action={action} />)}
+          </div>
         </div>
       </div>
     </section>

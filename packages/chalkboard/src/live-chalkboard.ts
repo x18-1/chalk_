@@ -138,6 +138,23 @@ function elementId(action: Action) {
   return typeof action.elementId === 'string' && action.elementId ? action.elementId : action.id;
 }
 
+function describeElementBounds(action: Action): string {
+  if (action.type === 'wb_draw_line') {
+    const startX = Number(action.startX);
+    const startY = Number(action.startY);
+    const endX = Number(action.endX);
+    const endY = Number(action.endY);
+    return `bounds x=${Math.min(startX, endX)}, y=${Math.min(startY, endY)}, width=${Math.abs(endX - startX)}, height=${Math.abs(endY - startY)}`;
+  }
+  const x = typeof action.x === 'number' ? action.x : 40;
+  const y = typeof action.y === 'number' ? action.y : 40;
+  const defaultWidth = action.type === 'wb_draw_code' ? 500 : 400;
+  const defaultHeight = action.type === 'wb_draw_latex' ? 80 : action.type === 'wb_draw_code' ? 300 : 100;
+  const width = typeof action.width === 'number' ? action.width : defaultWidth;
+  const height = typeof action.height === 'number' ? action.height : defaultHeight;
+  return `bounds x=${x}, y=${y}, width=${width}, height=${height}`;
+}
+
 export function applyLiveChalkboardCommand(
   state: LiveChalkboardPresentationState,
   input: unknown,
@@ -218,7 +235,7 @@ export function describeChalkboardState(state: LiveChalkboardPresentationState) 
           : action.type === 'wb_draw_table' || action.type === 'wb_draw_chart' ? JSON.stringify(action.data)
             : action.type === 'wb_draw_shape' ? action.shape
               : `${action.startX ?? ''},${action.startY ?? ''} -> ${action.endX ?? ''},${action.endY ?? ''}`;
-    return `- [${elementId(action)}] ${action.type}: ${String(payload ?? '').slice(0, 600)}`;
+    return `- [${elementId(action)}] ${action.type}; ${describeElementBounds(action)}: ${String(payload ?? '').slice(0, 600)}`;
   });
   return [`Live Chalkboard is ${state.open ? 'open' : 'closed'}.`, `Current elements (${state.elements.length}):`, ...elements].join('\n');
 }

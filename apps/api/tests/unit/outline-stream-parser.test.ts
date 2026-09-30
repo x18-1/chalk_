@@ -4,6 +4,7 @@ import { ApiError } from '../../src/http/errors';
 import {
   MAX_OUTLINE_STREAM_BYTES,
   OutlineStreamParser,
+  OutlineValidationError,
   extractNewOutlineValues,
 } from '../../src/modules/classroom-generation/services/outline-stream-parser';
 
@@ -78,6 +79,18 @@ describe('OutlineStreamParser', () => {
       () => parser.push('x'.repeat(MAX_OUTLINE_STREAM_BYTES + 1)),
       'CLASSROOM_OUTLINE_INVALID',
     );
+  });
+
+  it('exposes sanitized schema diagnostics without model content', () => {
+    const parser = new OutlineStreamParser(undefined);
+    try {
+      parser.push(JSON.stringify({ languageDirective: '中文', courseTitle: '测试', outlines: [{ id: 'scene_1', type: 'slide', title: '', description: '说明', keyPoints: ['要点'] }] }));
+      throw new Error('Expected outline validation to fail');
+    } catch (error) {
+      expect(error).toBeInstanceOf(OutlineValidationError);
+      expect((error as OutlineValidationError).diagnostic.issues?.[0]?.path).toBe('title');
+      expect(JSON.stringify((error as OutlineValidationError).diagnostic)).not.toContain('测试');
+    }
   });
 });
 

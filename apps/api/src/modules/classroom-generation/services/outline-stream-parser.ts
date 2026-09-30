@@ -18,6 +18,22 @@ export type OutlineStreamEventData =
   | { type: 'courseTitle'; data: string }
   | { type: 'outline'; data: ClassroomOutline['outlines'][number]; index: number };
 
+export type OutlineGenerationDiagnostic = {
+  phase: 'stream' | 'outline' | 'final-schema';
+  outlinesParsed: number;
+  languageDirectivePresent: boolean;
+  courseTitlePresent: boolean;
+  streamBytes: number;
+  issues?: Array<{ path: string; message: string }>;
+};
+
+export class OutlineValidationError extends ApiError {
+  constructor(message: string, readonly diagnostic: OutlineGenerationDiagnostic) {
+    super(502, message, 'CLASSROOM_OUTLINE_INVALID');
+    this.name = 'OutlineValidationError';
+  }
+}
+
 export class OutlineStreamParser {
   private buffer = '';
   private scanFrom = 0;
@@ -64,7 +80,13 @@ export class OutlineStreamParser {
       outlines: this.outlines,
     });
     if (!parsed.success) {
-      throw new ApiError(502, 'The model returned an invalid classroom outline', 'CLASSROOM_OUTLINE_INVALID');
+      throw new OutlineValidationError('The model returned an invalid classroom outline', {
+        ...this.diagnostic('final-schema'),
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.map(String).join('.'),
+          message: issue.message,
+        })),
+      });
     }
     return parsed.data;
   }
@@ -85,14 +107,33 @@ export class OutlineStreamParser {
       order: this.outlines.length + 1,
     });
     if (!parsed.success || parsed.data.type === 'pbl') {
-      throw new ApiError(502, 'The model returned an invalid classroom outline', 'CLASSROOM_OUTLINE_INVALID');
+      throw new OutlineValidationError('The model returned an invalid classroom outline', {
+        ...this.diagnostic('outline'),
+        issues: parsed.success ? [{ path: 'type', message: 'PBL scenes are outside Chalkboard V3' }] : parsed.error.issues.map((issue) => ({
+          path: issue.path.map(String).join('.'),
+          message: issue.message,
+        })),
+      });
     }
     const requests = parsed.data.mediaGenerations ?? [];
     if (requests.some((request) => request.type === 'image' ? !this.media?.image : !this.media?.video)) {
-      throw new ApiError(502, 'The model returned an invalid classroom outline', 'CLASSROOM_OUTLINE_INVALID');
+      throw new OutlineValidationError('The model returned an invalid classroom outline', {
+        ...this.diagnostic('outline'),
+        issues: [{ path: 'mediaGenerations', message: 'Generated media requested without a configured capability' }],
+      });
     }
     this.usedOutlineIds.add(candidateId);
     return normalizeInteractiveOutline(parsed.data);
+  }
+
+  diagnostic(phase: OutlineGenerationDiagnostic['phase'] = 'stream'): OutlineGenerationDiagnostic {
+    return {
+      phase,
+      outlinesParsed: this.outlines.length,
+      languageDirectivePresent: Boolean(this.languageDirective),
+      courseTitlePresent: Boolean(this.courseTitle),
+      streamBytes: Buffer.byteLength(this.buffer, 'utf8'),
+    };
   }
 }
 
