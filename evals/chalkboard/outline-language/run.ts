@@ -18,6 +18,7 @@ import {
 import { summarizeSamples, type EvalSample } from '../../shared/sample-verdict.js';
 import { loadOutlineLanguageScenarios } from '../fixtures.js';
 import { CHALKBOARD_EVAL_PROVENANCE } from '../provenance.js';
+import { waitForOutline, type OutlineRun } from './wait-for-outline.js';
 
 const suiteDirectory = dirname(fileURLToPath(import.meta.url));
 const judgeSchema = z.object({ pass: z.boolean(), reason: z.string().min(1).max(2_000) }).strict();
@@ -42,25 +43,20 @@ Be LENIENT in your evaluation:
 Respond with ONLY a JSON object:
 {"pass": true/false, "reason": "brief explanation (1-2 sentences)"}`;
 
-type OutlineRun = {
-  id: string;
-  status: 'queued' | 'running' | 'completed' | 'failed' | 'aborted';
-  outline: { languageDirective: string; outlines: unknown[] } | null;
-  model: { providerId: string; modelId: string } | null;
-  error: { code: string } | null;
-};
-
 const { values: args } = parseArgs({
   options: {
     'dry-run': { type: 'boolean', default: false },
     scenario: { type: 'string' },
     repeat: { type: 'string', default: '1' },
+    concurrency: { type: 'string', default: '1' },
     threshold: { type: 'string', default: process.env.CHALK_EVAL_PASS_THRESHOLD ?? '0.8' },
     'output-dir': { type: 'string', default: resolve(suiteDirectory, '../../runs') },
   },
   allowPositionals: false,
 });
 const repeat = parsePositiveInteger(args.repeat!, 'repeat');
+const concurrency = parsePositiveInteger(args.concurrency!, 'concurrency');
+if (concurrency > 10) throw new Error('concurrency cannot exceed 10 classroom runs');
 const passThreshold = parseRate(args.threshold!, 'threshold');
 const selected = (await loadOutlineLanguageScenarios()).filter((scenario) =>
   !args.scenario || scenario.case_id === args.scenario);
@@ -113,7 +109,7 @@ if (args['dry-run']) {
   const generationModels = new Map<string, { purpose: 'generation'; providerId: string; modelId: string; thinkingLevel: 'unknown' }>();
   const scenarioResults: EvalScenarioArtifact[] = [];
 
-  for (const scenario of selected) {
+  const evaluateScenario = async (scenario: typeof selected[number]): Promise<EvalScenarioArtifact> => {
     process.stdout.write(`Running ${scenario.case_id}...\n`);
     const samples = [];
     for (let index = 0; index < repeat; index += 1) {
@@ -186,7 +182,10 @@ if (args['dry-run']) {
       minimumUsableSamples: repeat,
       passThreshold,
     });
-    scenarioResults.push({ id: scenario.case_id, status: summary.status, summary, samples });
+    return { id: scenario.case_id, status: summary.status, summary, samples };
+  };
+  for (let offset = 0; offset < selected.length; offset += concurrency) {
+    scenarioResults.push(...await Promise.all(selected.slice(offset, offset + concurrency).map(evaluateScenario)));
   }
 
   const allSamples = scenarioResults.flatMap((scenario) => scenario.samples.map((sample) => ({
@@ -218,21 +217,6 @@ if (args['dry-run']) {
   await writeFile(resolve(runDirectory, 'report.md'), renderReport(artifact), 'utf8');
   process.stdout.write(`Result: ${resultPath}\nStatus: ${status}\n`);
   if (status !== 'passed') process.exitCode = 1;
-}
-
-async function waitForOutline(
-  api: AuthenticatedEvalApiClient,
-  runId: string,
-  timeoutMs: number,
-): Promise<OutlineRun> {
-  const deadline = Date.now() + timeoutMs;
-  let latest: OutlineRun | null = null;
-  while (Date.now() < deadline) {
-    latest = (await api.json<{ generationRun: OutlineRun }>(`/classroom-generation-runs/${runId}`)).generationRun;
-    if (latest.outline || ['completed', 'failed', 'aborted'].includes(latest.status)) return latest;
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
-  }
-  throw new Error(`Timed out waiting for outline ${runId}; last status=${latest?.status ?? 'unknown'}`);
 }
 
 function requiredEnv(name: string): string {

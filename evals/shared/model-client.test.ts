@@ -3,6 +3,25 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEvalModelClient } from './model-client.js';
 
 describe('createEvalModelClient', () => {
+  it('uses explicit reasoning token and timeout limits for gateway evals', async () => {
+    const completeSimple = vi.fn(async () => ({
+      content: [{ type: 'text', text: 'ok' }],
+      stopReason: 'stop',
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    }));
+    const client = createEvalModelClient({
+      async resolveModel() { return { input: ['text'], maxTokens: 32768 }; },
+      completeSimple,
+    }, { maxTokens: 16384, timeoutMs: 180000 });
+    await client.complete({
+      model: { providerId: 'custom-eval', modelId: 'model', thinkingLevel: 'medium' },
+      system: 'system', prompt: 'prompt', maxTokens: 300,
+    });
+    expect(completeSimple).toHaveBeenCalledWith(expect.anything(), expect.anything(),
+      expect.objectContaining({ reasoning: 'medium', maxTokens: 16384, timeoutMs: 180000 }));
+  });
+
   it('rejects visual scoring before a text-only model is called', async () => {
     const completeSimple = vi.fn();
     const client = createEvalModelClient({

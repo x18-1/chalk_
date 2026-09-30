@@ -45,6 +45,7 @@ synthetic fixture
 - 离线 judge/VLM 复用 `@earendil-works/pi-ai` 的 Chalk Provider catalog，并使用明确的 eval 模型配置。VLM 模型在调用前必须声明 image input 能力。
 - generation、director、participant、judge、VLM 的 `providerId`、`modelId` 和 thinking level 分别记录，不用一个含混的“model”字段代替。
 - fixture 只能包含合成学生输入。结果不得保存 Cookie、密钥或可识别学生的信息。
+- 文本 eval 可通过显式的本地环境配置注册 OpenAI-compatible 网关；配置不读取其他 owner 的凭据。网关价格未知时，零成本 catalog 估计不代表真实费用。
 
 ## 4. 可量化结果契约
 

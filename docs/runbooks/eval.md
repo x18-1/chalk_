@@ -51,6 +51,43 @@ DEEPSEEK_API_KEY='...'
 
 可选 thinking 变量为 `CHALK_EVAL_<PURPOSE>_THINKING`，取值 `off|minimal|low|medium|high|xhigh|max`，默认 `off`。每个结果都会记录实际选择；不要用未记录的模型替换或自动 fallback。
 
+### 自定义 OpenAI-compatible 网关
+
+前三个文本套件支持独立的自定义 Provider。将以下配置放在 Git 忽略的根目录 `.env.eval` 中，密钥只在本地填写：
+
+```dotenv
+CHALK_EVAL_CUSTOM_PROVIDER_ID=krill-eval
+CHALK_EVAL_CUSTOM_BASE_URL=https://api-slb.krill-code.net/codex/v1
+CHALK_EVAL_CUSTOM_MODEL=gpt-6.1-sol
+CHALK_EVAL_CUSTOM_API_KEY=<local-secret>
+CHALK_EVAL_CUSTOM_CONTEXT_WINDOW=131072
+CHALK_EVAL_CUSTOM_MAX_TOKENS=32768
+CHALK_EVAL_MAX_TOKENS=16384
+CHALK_EVAL_TIMEOUT_MS=180000
+CHALK_EVAL_DIRECTOR_MODEL=krill-eval:gpt-6.1-sol
+CHALK_EVAL_DIRECTOR_THINKING=medium
+CHALK_EVAL_PARTICIPANT_MODEL=krill-eval:gpt-6.1-sol
+CHALK_EVAL_PARTICIPANT_THINKING=medium
+CHALK_EVAL_JUDGE_MODEL=krill-eval:gpt-6.1-sol
+CHALK_EVAL_JUDGE_THINKING=medium
+```
+
+`CONTEXT_WINDOW` 和 `CUSTOM_MAX_TOKENS` 是显式设置的评估 harness 上限，不代表已核实的模型规格。
+`CHALK_EVAL_MAX_TOKENS` 覆盖 runner 的单次输出预算，为 reasoning 与最终回答留出空间，并受模型配置上限约束。
+`CHALK_EVAL_TIMEOUT_MS` 覆盖单次模型请求超时。网关价格未知，catalog 的零成本估计不能作为免费或实际账单的证据。
+
+CLI 不自动加载 `.env`。Node 24 可显式加载本地配置运行：
+
+```bash
+node --env-file=.env.eval --import tsx evals/chalkboard/orchestration/run.ts
+node --env-file=.env.eval --import tsx evals/chalkboard/orchestration/run-answer-content.ts
+node --env-file=.env.eval --import tsx evals/chalkboard/outline-language/run.ts
+```
+
+大纲语言套件还需要 `CHALK_EVAL_API_URL`、`CHALK_EVAL_EMAIL` 和 `CHALK_EVAL_PASSWORD`。
+在专用测试账号的 Chalk 设置中添加相同网关、选择相同模型和 thinking level；离线 Provider 配置不会自动改变产品生成模型。
+本轮只运行编排、回答和大纲语言，白板布局评估暂缓。
+
 ## 3. Orchestration
 
 当前 director Prompt 的路由门禁：
@@ -80,9 +117,14 @@ pnpm eval:chalkboard:answer-content --scenario=opening_lecture_override_math --s
 ```bash
 pnpm eval:chalkboard:outline-language
 pnpm eval:chalkboard:outline-language --scenario=zh_pure_general --repeat=1 --threshold=0.8
+pnpm eval:chalkboard:outline-language --concurrency=3
 ```
 
 每个场景通过已登录、owner-scoped Generation Run API 生成真实 outline；runner 不确认 Candidate，因此不会继续生成整堂课堂。生成模型从 Run 元数据读取，judge 模型单独记录。
+
+`--concurrency` 控制同时评估的场景数，默认 1、上限 10；结果顺序仍按 fixture 顺序保存。开始批量运行前先验证一个场景，确认网关、账号、流式生成和 judge 都可用。
+
+每个大纲生成等待上限为 5 分钟；超过上限时 runner 会请求取消对应 Generation Run，再将样本记录为 invalid，避免后台继续生成。取消依赖本地 API 可达。
 
 ## 5. Whiteboard layout 与 VLM
 

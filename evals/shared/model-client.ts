@@ -65,7 +65,10 @@ type CatalogLike = {
   }>;
 };
 
-export function createEvalModelClient(catalog: CatalogLike) {
+export function createEvalModelClient(
+  catalog: CatalogLike,
+  limits: { maxTokens?: number; timeoutMs?: number } = {},
+) {
   return {
     async complete(request: EvalModelRequest) {
       const ref = {
@@ -97,9 +100,9 @@ export function createEvalModelClient(catalog: CatalogLike) {
           })),
         },
         {
-          maxTokens: Math.min(request.maxTokens ?? 3_000, model.maxTokens),
+          maxTokens: Math.min(limits.maxTokens ?? request.maxTokens ?? 3_000, model.maxTokens),
           maxRetries: 1,
-          timeoutMs: request.timeoutMs ?? 60_000,
+          timeoutMs: limits.timeoutMs ?? request.timeoutMs ?? 60_000,
           temperature: 0,
           ...(request.signal ? { signal: request.signal } : {}),
           ...(request.model.thinkingLevel === 'off'
