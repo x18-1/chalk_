@@ -110,3 +110,27 @@
   .detailFacts > div:nth-child(3) { border-left: 0; border-top: 1px solid var(--chalk-border-light); }
   .detailFacts > div:nth-child(4) { border-top: 1px solid var(--chalk-border-light); }
 }
+
+.runId button { display: inline-flex; min-height: 32px; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--chalk-clay-hover); font: inherit; cursor: pointer; }
+.runId button:hover { text-decoration: underline; }
+.runId button[aria-expanded="true"] svg, .spanDetails[open] summary svg { transform: rotate(90deg); }
+.runTableScroller { container-type: inline-size; }
+.traceCell { position: sticky; left: 0; width: min(100%, 100cqw); font-size: 12px; color: var(--chalk-ink-soft); border-block: 1px solid var(--chalk-border); }
+.traceState { margin: 16px; }
+.waterfall { padding-block: 12px; font-variant-numeric: tabular-nums; }
+.waterfall header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-bottom: 8px; color: var(--chalk-stone); overflow-wrap: anywhere; }
+.spanDetails summary { display: grid; min-height: 36px; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 72px 30px; align-items: center; gap: 12px; cursor: pointer; }
+.spanDetails summary:hover { background: var(--chalk-canvas); }
+.spanDetails summary::-webkit-details-marker { display: none; }
+.spanDetails summary > span:first-child { display: flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.spanDetails summary svg { flex-shrink: 0; }
+.spanDetails summary > span:nth-child(n+3) { text-align: right; }
+.spanTrack { position: relative; height: 6px; background: var(--chalk-border-light); overflow: hidden; }
+.spanTrack i { position: absolute; height: 100%; min-width: 2px; background: currentColor; }
+.spanDetails dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 0; padding: 6px 16px 12px; }
+.spanDetails dt { color: var(--chalk-stone); }
+.spanDetails dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+@container (max-width: 540px) {
+  .spanDetails summary { grid-template-columns: minmax(0, 1fr) 66px 30px; gap: 4px 8px; padding-block: 6px; }
+  .spanTrack { grid-column: 1 / -1; grid-row: 2; }
+}

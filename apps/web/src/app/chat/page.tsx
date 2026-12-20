@@ -37,9 +37,11 @@ import {
 
 import { AppSidebar, defaultSidebarConversations } from "../../components/app-sidebar";
 import { SettingsDialog } from "../../components/settings-dialog";
-import { ApiRequestError, chatApi, knowledgeBasesApi, mediaApi, settingsApi, uploadsApi, type CapabilitySettings, type KnowledgeBase, type RagReference, type MediaCapability, type MediaProvider, type MediaProviders, type Model, type ModelSelection, type Provider, type ThinkingLevel } from "../../api";
+import { ApiRequestError, chatApi, knowledgeBasesApi, mediaApi, settingsApi, uploadsApi, type CapabilitySettings, type ChatRunSource, type ChatSnapshot, type KnowledgeBase, type RagReference, type MediaCapability, type MediaProvider, type MediaProviders, type Model, type ModelSelection, type Provider, type ThinkingLevel } from "../../api";
 import { conversationGroup, formatConversationTitle } from "../../lib/conversations";
 import type { SceneView } from "@chalk/chalkboard";
+import { classifyFailure, interruptedFailure, type ChatFailure } from "../../features/chat/chat-failure";
+import { useBackgroundRuns } from "../../features/chat/use-background-runs";
 import { InlineChalkboard } from "../../features/chat/components/inline-chalkboard";
 import { extractRagReferences, mergeRagReferences } from "./rag-references";
 import styles from "./chat.module.css";
@@ -49,6 +51,7 @@ type ToolState = "running" | "approval" | "complete" | "error" | "rejected";
 
 type MessageTool = {
   toolCallId: string;
+  approvalRunId?: string;
   toolName: string;
   label: string;
   state: ToolState;
@@ -69,18 +72,11 @@ type Message = {
   thinking?: "running";
   tools?: MessageTool[];
   segments: MessageSegment[];
-  runStatus?: "aborted" | "failed";
+  runStatus?: "aborted" | "failed" | "truncated";
 };
 
 type AttachedFile = { id?: string; name: string; status: "uploading" | "ready" };
-type FailureKind = "provider" | "tool" | "mcp" | "approval" | "network";
-type ChatFailure = {
-  kind: FailureKind;
-  title: string;
-  detail: string;
-  action: "retry" | "settings" | "reload";
-};
-
+type RunView = { controller: AbortController; runId?: string };
 function objectValue(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" ? value as Record<string, unknown> : null;
 }
@@ -210,6 +206,24 @@ function mergeMessageTool(message: Message, incoming: MessageTool) {
   return { ...message, tools, segments };
 }
 
+const runStatusLabels = { aborted: "已停止", failed: "未完成", truncated: "回答已截断" };
+
+function messageStatus(reason: unknown): Message["runStatus"] {
+  if (reason === "aborted") return "aborted";
+  if (reason === "length") return "truncated";
+  if (reason === "error") return "failed";
+}
+
+function endMessage(message: Message, runStatus: "aborted" | "failed"): Message {
+  let updated = message;
+  for (const tool of message.tools ?? []) {
+    if (tool.state === "running" || tool.state === "approval") {
+      updated = mergeMessageTool(updated, { ...tool, state: "error" });
+    }
+  }
+  return { ...updated, runStatus: updated.runStatus === "truncated" ? "truncated" : runStatus, thinking: undefined };
+}
+
 function temporaryConversationTitle(message: string) {
   const trimmed = message.trim();
   const firstSentence = trimmed.split(/[。！？!?\r\n]/, 1)[0]?.trim();
@@ -253,9 +267,7 @@ function historyMessages(conversationId: string, rawMessages: Array<Record<strin
         if (tool) currentTutor = mergeMessageTool(currentTutor, tool);
       }
       parsed[parsed.length - 1] = currentTutor;
-      if (raw.stopReason === "aborted" || raw.stopReason === "error") {
-        currentTutor.runStatus = raw.stopReason === "aborted" ? "aborted" : "failed";
-      }
+      currentTutor.runStatus = messageStatus(raw.stopReason) ?? currentTutor.runStatus;
       return;
     }
     if (raw.role === "toolResult" && typeof raw.toolCallId === "string") {
@@ -285,38 +297,6 @@ function historyMessages(conversationId: string, rawMessages: Array<Record<strin
     }
   });
   return parsed;
-}
-
-function classifyFailure(error: unknown, fallback: FailureKind = "network"): ChatFailure {
-  const structured = objectValue(error);
-  const message = error instanceof Error
-    ? error.message
-    : typeof structured?.error === "string" ? structured.error : String(error || "未知错误");
-  const code = error instanceof ApiRequestError
-    ? error.code ?? ""
-    : typeof structured?.code === "string" ? structured.code : "";
-  const haystack = `${code} ${message}`.toLowerCase();
-  const structuredCategory = typeof structured?.category === "string"
-    && ["provider", "tool", "mcp", "approval", "network"].includes(structured.category)
-    ? structured.category as FailureKind
-    : undefined;
-  const kind: FailureKind = structuredCategory ?? (haystack.includes("mcp")
-    ? "mcp"
-    : haystack.includes("approval") || haystack.includes("approve")
-      ? "approval"
-      : haystack.includes("tool")
-        ? "tool"
-        : haystack.includes("provider") || haystack.includes("model") || haystack.includes("credential") || haystack.includes("api key")
-          ? "provider"
-          : fallback);
-  const copy: Record<FailureKind, Omit<ChatFailure, "kind">> = {
-    provider: { title: "模型服务未完成回答", detail: `${message}。检查模型凭据或切换模型后再试。`, action: "settings" },
-    tool: { title: "这一步暂时没有完成", detail: "可以稍后重试，或换一种方式描述你的问题。", action: "retry" },
-    mcp: { title: "这一步暂时没有完成", detail: "相关服务没有及时响应，可以稍后重试。", action: "retry" },
-    approval: { title: "工具审批没有生效", detail: `${message}。审批可能已超时或被处理，请重新发起这一步。`, action: "retry" },
-    network: { title: "连接已中断", detail: `${message}。确认网络恢复后重新发送。`, action: "retry" },
-  };
-  return { kind, ...copy[kind] };
 }
 
 function formatMessageTime(timestamp: unknown) {
@@ -417,10 +397,16 @@ const emptyConversationMessages: Message[] = [];
 export default function ChatPage() {
   const [conversations, setConversations] = useState(initialConversations);
   const [selectedId, setSelectedId] = useState("");
+  const [workspaceLoaded, setWorkspaceLoaded] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [messagesByConversation, setMessagesByConversation] = useState<Record<string, Message[]>>({});
-  const [runningConversationIds, setRunningConversationIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [runViews, setRunViews] = useState<ReadonlyMap<string, RunView>>(() => new Map());
+  const { background, restore, forget } = useBackgroundRuns();
+  const runningConversationIds = useMemo(() => new Set([...background, ...runViews.keys()]), [background, runViews]);
+  const selectedRun = runViews.get(selectedId);
   const [conversationFailures, setConversationFailures] = useState<Record<string, ChatFailure | undefined>>({});
   const [draft, setDraft] = useState("");
+  const [unsentMessages, setUnsentMessages] = useState<Record<string, string>>({});
   const [selectedModel, setSelectedModel] = useState<ModelSelection | null>(null);
   const [modelOptions, setModelOptions] = useState<Model[]>([]);
   const [modelProviders, setModelProviders] = useState<Provider[]>([]);
@@ -438,18 +424,22 @@ export default function ChatPage() {
   const [contextCollapsed, setContextCollapsed] = useState(false);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [selectedKnowledgeBaseId, setSelectedKnowledgeBaseId] = useState("");
-  const [references, setReferences] = useState<RagReference[]>([]);
+  const [referencesByConversation, setReferencesByConversation] = useState<Record<string, RagReference[]>>({});
+  const [reconnecting, setReconnecting] = useState<Record<string, boolean>>({});
+  const references = referencesByConversation[selectedId] ?? [];
   const [isDraftConversation, setIsDraftConversation] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messageViewportRef = useRef<HTMLDivElement>(null);
-  const runControllersRef = useRef(new Map<string, AbortController>());
-  const rejectedToolCallsRef = useRef(new Map<string, Set<string>>());
+  const runViewsRef = useRef(new Map<string, RunView>());
+  const historyControllersRef = useRef(new Map<string, AbortController>());
   const modelPickerRef = useRef<HTMLDivElement>(null);
   const mediaPickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => {
-    for (const controller of runControllersRef.current.values()) controller.abort();
-    runControllersRef.current.clear();
+    for (const view of runViewsRef.current.values()) view.controller.abort();
+    runViewsRef.current.clear();
+    for (const controller of historyControllersRef.current.values()) controller.abort();
+    historyControllersRef.current.clear();
   }, []);
 
   useEffect(() => {
@@ -467,6 +457,7 @@ export default function ChatPage() {
         if (cancelled) return;
         const nextConversations = conversationData.conversations.map((conversation) => ({ id: conversation.id, title: formatConversationTitle(conversation), group: conversationGroup(conversation.updatedAt) }));
         setConversations(nextConversations);
+        restore(conversationData.conversations);
         const nextSelection = resolveModelSelection(modelData.models, providerData.defaultModel);
         setSelectedModel(nextSelection);
         setModelOptions(modelData.models);
@@ -479,12 +470,13 @@ export default function ChatPage() {
         const isNewConversation = query.get("new") === "1";
         const queryId = query.get("conversation");
         const nextId = !isNewConversation && queryId && nextConversations.some((conversation) => conversation.id === queryId) ? queryId : nextConversations[0]?.id ?? "";
-        if (nextId) {
+        if (nextId && !isNewConversation) {
           setIsDraftConversation(false);
           setSelectedId(nextId);
           await loadConversationMessages(nextId);
         }
         if (isNewConversation) prepareNewConversation();
+        if (!cancelled) setWorkspaceLoaded(true);
       } catch (loadError) {
         if (!cancelled) setFailure({
           kind: "network",
@@ -522,6 +514,7 @@ export default function ChatPage() {
   }, [showMediaMenu, showModelMenu]);
 
   const messages = selectedId ? messagesByConversation[selectedId] ?? emptyConversationMessages : emptyConversationMessages;
+  const canSend = workspaceLoaded && !creating && (!selectedId || messagesByConversation[selectedId] !== undefined);
   const isStreaming = Boolean(selectedId && runningConversationIds.has(selectedId));
   const visibleFailure = (selectedId ? conversationFailures[selectedId] : undefined) ?? failure;
 
@@ -567,7 +560,6 @@ export default function ChatPage() {
     setDraft("");
     setNotice(null);
     setFailure(null);
-    setReferences([]);
   }
 
   function updateConversationMessages(id: string, update: (messages: Message[]) => Message[]) {
@@ -577,28 +569,42 @@ export default function ChatPage() {
     }));
   }
 
-  function setConversationRunning(id: string, running: boolean) {
-    setRunningConversationIds((current) => {
-      const next = new Set(current);
-      if (running) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  // Controls capture the rendered run. Compare it with the live observer
+  // before dispatch and again after awaiting a decision from another device.
+  function setRunView(id: string, view?: RunView) {
+    if (view) runViewsRef.current.set(id, view);
+    else runViewsRef.current.delete(id);
+    setRunViews(new Map(runViewsRef.current));
   }
 
   function setConversationFailure(id: string, nextFailure: ChatFailure | undefined) {
     setConversationFailures((current) => ({ ...current, [id]: nextFailure }));
   }
 
+  function applySnapshot(id: string, snapshot: ChatSnapshot) {
+    const history = historyMessages(id, snapshot.messages);
+    const references = snapshot.messages.flatMap((message) => message.role === "toolResult" ? extractRagReferences(message.details) : []);
+    setMessagesByConversation((current) => ({ ...current, [id]: history }));
+    setReferencesByConversation((current) => ({ ...current, [id]: references }));
+    setConversationFailure(id, snapshot.interruptedRun ? interruptedFailure : undefined);
+  }
+
   async function loadConversationMessages(id: string) {
-    const data = await chatApi.messages(id);
-    if (runControllersRef.current.has(id)) return;
-    setMessagesByConversation((current) => ({
-      ...current,
-      [id]: historyMessages(id, data.messages),
-    }));
-    const historyReferences = data.messages.flatMap((message) => message.role === "toolResult" ? extractRagReferences(message.details) : []);
-    setReferences(historyReferences);
+    if (runViewsRef.current.has(id)) return;
+    historyControllersRef.current.get(id)?.abort();
+    const controller = new AbortController();
+    historyControllersRef.current.set(id, controller);
+    try {
+      const snapshot = await chatApi.messages(id, controller.signal);
+      if (controller.signal.aborted) return;
+      forget(id);
+      applySnapshot(id, snapshot);
+      if (snapshot.activeRun) void watchRun(id, { runId: snapshot.activeRun.id });
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      if (historyControllersRef.current.get(id) === controller) historyControllersRef.current.delete(id);
+    }
   }
 
   async function selectConversation(id: string) {
@@ -606,7 +612,6 @@ export default function ChatPage() {
     setIsDraftConversation(false);
     setSelectedId(id);
     window.history.replaceState(window.history.state, "", `/chat?conversation=${id}`);
-    if (messagesByConversation[id] !== undefined || runControllersRef.current.has(id)) return;
     try {
       await loadConversationMessages(id);
     } catch (loadError) {
@@ -620,6 +625,7 @@ export default function ChatPage() {
   }
 
   async function startConversation() {
+    setCreating(true);
     resetComposerState();
     try {
       const data = await chatApi.create();
@@ -633,6 +639,8 @@ export default function ChatPage() {
     } catch (createError) {
       setFailure(classifyFailure(createError));
       return null;
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -657,25 +665,41 @@ export default function ChatPage() {
     }
   }
 
-  function stopStreaming() {
-    if (!selectedId) return;
-    runControllersRef.current.get(selectedId)?.abort();
-    runControllersRef.current.delete(selectedId);
-    void chatApi.abort(selectedId).catch(() => undefined);
-    setConversationRunning(selectedId, false);
+  function refreshStaleRun(error: unknown) {
+    if (!(error instanceof ApiRequestError) || error.code !== "STALE_RUN") return false;
+    if (selectedRun && runViewsRef.current.get(selectedId) === selectedRun) {
+      selectedRun.controller.abort();
+      setRunView(selectedId);
+      setReconnecting((current) => ({ ...current, [selectedId]: false }));
+      setNotice("这轮回答已结束，操作没有生效。");
+      void loadConversationMessages(selectedId).catch(() => setConversationFailure(selectedId, {
+        kind: "network", title: "未能更新对话", detail: "请检查网络后重新加载。", action: "reload",
+      }));
+    }
+    return true;
+  }
+
+  async function stopStreaming() {
+    if (!selectedRun?.runId || runViewsRef.current.get(selectedId) !== selectedRun) return;
+    try {
+      await chatApi.abort(selectedId, selectedRun.runId);
+    } catch (error) {
+      if (refreshStaleRun(error)) return;
+      if (runViewsRef.current.get(selectedId) === selectedRun) setNotice("停止请求未送达，请检查网络后再次点击停止。");
+      return;
+    }
+    if (runViewsRef.current.get(selectedId) !== selectedRun) return;
+    selectedRun.controller.abort();
+    setRunView(selectedId);
+    setReconnecting((current) => ({ ...current, [selectedId]: false }));
     updateConversationMessages(selectedId, (current) => current.map((message, index) => index === current.length - 1 && message.role === "tutor"
-      ? {
-          ...message,
-          runStatus: "aborted",
-          thinking: undefined,
-        }
-      : message));
+      ? endMessage(message, "aborted") : message));
   }
 
   async function sendMessage(event?: React.FormEvent, retryText?: string) {
     event?.preventDefault();
     const text = (retryText ?? draft).trim();
-    if (!text) return;
+    if (!text || !canSend) return;
     if (attachedFile?.status === "uploading") {
       setNotice("附件仍在上传，请稍候");
       return;
@@ -683,13 +707,12 @@ export default function ChatPage() {
     let conversationId = selectedId;
     if (!conversationId) conversationId = (await startConversation()) ?? "";
     if (!conversationId) return;
-    if (runControllersRef.current.has(conversationId)) return;
+    if (runViewsRef.current.has(conversationId)) return;
     setConversations((current) => current.map((conversation) => conversation.id === conversationId
       ? { ...conversation, title: temporaryConversationTitle(text) || conversation.title }
       : conversation));
     setNotice(null);
     setFailure(null);
-    setReferences([]);
     setConversationFailure(conversationId, undefined);
     const now = new Date();
     const time = now.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -697,113 +720,156 @@ export default function ChatPage() {
     updateConversationMessages(conversationId, (current) => [...current, studentMessage]);
     setDraft("");
     setAttachedFile(null);
-    setConversationRunning(conversationId, true);
-    const tutorId = `tutor-${Date.now()}`;
-    updateConversationMessages(conversationId, (current) => [...current, {
-      id: tutorId,
-      role: "tutor",
-      text: "",
-      time,
-      tools: [],
-      segments: [],
-    }]);
+    setReferencesByConversation((current) => ({ ...current, [conversationId]: [] }));
+    await watchRun(conversationId, { input: {
+      message: text,
+      model: selectedModel ?? undefined,
+      attachmentIds: attachedFile?.id ? [attachedFile.id] : [],
+      knowledgeBaseId: selectedKnowledgeBaseId || undefined,
+    } });
+  }
+
+  async function watchRun(conversationId: string, source: ChatRunSource) {
+    historyControllersRef.current.get(conversationId)?.abort();
     const controller = new AbortController();
-    runControllersRef.current.set(conversationId, controller);
+    setRunView(conversationId, { controller, runId: "runId" in source ? source.runId : undefined });
+
+    let currentTutorId = "";
+    let skipOptimisticUser = "input" in source;
+    let firstUser = true;
+    function startReply(student?: Message) {
+      const reply: Message = {
+        id: `tutor-${crypto.randomUUID()}`, role: "tutor", text: "",
+        time: formatMessageTime(Date.now()), tools: [], segments: [],
+      };
+      currentTutorId = reply.id;
+      updateConversationMessages(conversationId, (current) => student ? [...current, student, reply] : [...current, reply]);
+    }
+    startReply();
     try {
-      await chatApi.stream(conversationId, {
-        message: text,
-        model: selectedModel ?? undefined,
-        attachmentIds: attachedFile?.id ? [attachedFile.id] : [],
-        knowledgeBaseId: selectedKnowledgeBaseId || undefined,
-      }, ({ type, data }) => {
-        if (type === "text_delta") updateConversationMessages(conversationId, (current) => current.map((message) => {
-          if (message.id !== tutorId) return message;
-          return { ...appendMessageText(message, String(data.delta ?? "")), thinking: undefined };
-        }));
-        if (type === "thinking_delta") updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId && !message.text
-          ? { ...message, thinking: "running" }
-          : message));
-        if (type === "tool_started" || type === "tool_pending") {
-          const toolCallId = String(data.toolCallId ?? "");
-          const toolName = String(data.toolName ?? "tool");
-          flushSync(() => {
+      await chatApi.stream(conversationId, source, {
+        onConnectionChange: (pending) => setReconnecting((current) => ({ ...current, [conversationId]: pending })),
+        onSnapshot(snapshot, unsent) {
+          applySnapshot(conversationId, snapshot);
+          if (unsent) setUnsentMessages((current) => ({ ...current, [conversationId]: unsent.message }));
+          skipOptimisticUser = false;
+          firstUser = true;
+          if (snapshot.activeRun) {
+            setRunView(conversationId, { controller, runId: snapshot.activeRun.id });
+            startReply();
+          }
+        },
+        onEvent({ type, data }) {
+          const tutorId = currentTutorId;
+          if (type === "run_started" && typeof data.runId === "string" && data.runId !== runViewsRef.current.get(conversationId)?.runId) {
+            setRunView(conversationId, { controller, runId: data.runId });
+          }
+          if (type === "message_completed" && data.message?.role === "user") {
+            const student: Message = {
+              id: `student-${crypto.randomUUID()}`, role: "student", text: messageText(data.message.content),
+              time: formatMessageTime(data.message.timestamp), segments: [],
+            };
+            if (!firstUser) startReply(student);
+            else if (!skipOptimisticUser) updateConversationMessages(conversationId, (current) => [...current.slice(0, -1), student, ...current.slice(-1)]);
+            firstUser = false;
+          }
+          if (type === "approval_decided") {
+            confirmTool(conversationId, tutorId, String(data.toolCallId), data.approved === true);
+          }
+          if (type === "result" && (data.status === "aborted" || data.status === "failed")) {
+            const status = data.status;
+            updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId ? endMessage(message, status) : message));
+          }
+          if (type === "text_delta") updateConversationMessages(conversationId, (current) => current.map((message) => {
+            if (message.id !== tutorId) return message;
+            return { ...appendMessageText(message, String(data.delta ?? "")), thinking: undefined };
+          }));
+          if (type === "thinking_delta") updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId && !message.text
+            ? { ...message, thinking: "running" }
+            : message));
+          if (type === "tool_started" || type === "tool_pending") {
+            const toolCallId = String(data.toolCallId ?? "");
+            const toolName = String(data.toolName ?? "tool");
+            const approvalRunId = type === "tool_pending" ? runViewsRef.current.get(conversationId)?.runId : undefined;
+            flushSync(() => {
+              updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId ? mergeMessageTool(message, {
+                  toolCallId,
+                  ...(approvalRunId ? { approvalRunId } : {}),
+                  toolName,
+                  label: type === "tool_pending" ? String(data.label ?? toolLabel(toolName)) : toolLabel(toolName),
+                  state: type === "tool_pending" ? "approval" : "running",
+                }) : message));
+            });
+          }
+          if (type === "tool_updated") {
+            const update = data.update;
+            if (update && typeof update === "object" && "details" in update && update.details && typeof update.details === "object" && "type" in update.details && update.details.type === "subagent_running") {
+              const toolCallId = String(data.toolCallId ?? "");
+              updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId
+                ? mergeMessageTool(message, {
+                    toolCallId,
+                    toolName: message.tools?.find((tool) => tool.toolCallId === toolCallId)?.toolName ?? "tool",
+                    label: message.tools?.find((tool) => tool.toolCallId === toolCallId)?.label ?? "工具",
+                    state: "running",
+                  })
+                : message));
+            }
+          }
+          if (type === "tool_finished") {
+            const toolCallId = String(data.toolCallId ?? "");
+            const toolName = String(data.toolName ?? "tool");
+            const result = objectValue(data.result);
+            const ragReferences = extractRagReferences(result?.details);
+            if (ragReferences.length) setReferencesByConversation((current) => ({
+              ...current, [conversationId]: mergeRagReferences(current[conversationId] ?? [], ragReferences),
+            }));
+            const resultText = toolResultText(result?.content);
+            const rejected = isStudentRejectedTool(result?.content);
             updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId ? mergeMessageTool(message, {
                 toolCallId,
                 toolName,
-                label: type === "tool_pending" ? String(data.label ?? toolLabel(toolName)) : toolLabel(toolName),
-                state: type === "tool_pending" ? "approval" : "running",
+                label: message.tools?.find((tool) => tool.toolCallId === toolCallId)?.label ?? toolLabel(toolName),
+                state: rejected ? "rejected" : data.isError ? "error" : "complete",
+                result: data.isError || rejected ? undefined : resultText,
+                chalkboard: chalkboardDetails(result?.details),
               }) : message));
-          });
-        }
-        if (type === "tool_updated") {
-          const update = data.update;
-          if (update && typeof update === "object" && "details" in update && update.details && typeof update.details === "object" && "type" in update.details && update.details.type === "subagent_running") {
-            const toolCallId = String(data.toolCallId ?? "");
-            updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId
-              ? mergeMessageTool(message, {
-                  toolCallId,
-                  toolName: message.tools?.find((tool) => tool.toolCallId === toolCallId)?.toolName ?? "tool",
-                  label: message.tools?.find((tool) => tool.toolCallId === toolCallId)?.label ?? "工具",
-                  state: "running",
-                })
-              : message));
           }
-        }
-        if (type === "tool_finished") {
-          const toolCallId = String(data.toolCallId ?? "");
-          const toolName = String(data.toolName ?? "tool");
-          const result = objectValue(data.result);
-          const ragReferences = extractRagReferences(result?.details);
-          if (ragReferences.length) setReferences((current) => mergeRagReferences(current, ragReferences));
-          const resultText = toolResultText(result?.content);
-          const rejected = rejectedToolCallsRef.current.get(conversationId)?.has(toolCallId) === true
-            || isStudentRejectedTool(result?.content);
-          updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId ? mergeMessageTool(message, {
-              toolCallId,
-              toolName,
-              label: message.tools?.find((tool) => tool.toolCallId === toolCallId)?.label ?? toolLabel(toolName),
-              state: rejected ? "rejected" : data.isError ? "error" : "complete",
-              result: data.isError || rejected ? undefined : resultText,
-              chalkboard: chalkboardDetails(result?.details),
-            }) : message));
-          rejectedToolCallsRef.current.get(conversationId)?.delete(toolCallId);
-        }
-        if (type === "message_completed" && data.message?.role === "assistant") {
-          const completedMessage = data.message;
-          updateConversationMessages(conversationId, (current) => current.map((message) => {
-            if (message.id !== tutorId) return message;
-            let next = appendCompletedAssistantText(message, messageText(completedMessage.content));
-            for (const tool of toolCalls(completedMessage.content)) next = mergeMessageTool(next, tool);
-            return {
-              ...next,
-              thinking: undefined,
-              runStatus: completedMessage.stopReason === "aborted"
-                ? "aborted"
-                : completedMessage.stopReason === "error" ? "failed" : next.runStatus,
-            };
-          }));
-        }
-        if (type === "error") {
-          updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId ? { ...message, runStatus: "failed" } : message));
-          setConversationFailure(conversationId, classifyFailure(data, "provider"));
-        }
+          if (type === "message_completed" && data.message?.role === "assistant") {
+            const completedMessage = data.message;
+            updateConversationMessages(conversationId, (current) => current.map((message) => {
+              if (message.id !== tutorId) return message;
+              let next = appendCompletedAssistantText(message, messageText(completedMessage.content));
+              for (const tool of toolCalls(completedMessage.content)) next = mergeMessageTool(next, tool);
+              return {
+                ...next,
+                thinking: undefined,
+                runStatus: messageStatus(completedMessage.stopReason) ?? next.runStatus,
+              };
+            }));
+          }
+          if (type === "error") {
+            updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId ? endMessage(message, "failed") : message));
+            setConversationFailure(conversationId, classifyFailure(data, "provider"));
+          }
+        },
       }, controller.signal);
     } catch (streamError) {
-      updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId ? { ...message, runStatus: controller.signal.aborted ? "aborted" : "failed" } : message));
-      if (!controller.signal.aborted) setConversationFailure(conversationId, classifyFailure(streamError));
+      if (controller.signal.aborted) return;
+      updateConversationMessages(conversationId, (current) => current.map((message) => message.id === currentTutorId ? endMessage(message, "failed") : message));
+      setConversationFailure(conversationId, classifyFailure(streamError));
     } finally {
-      if (runControllersRef.current.get(conversationId) === controller) {
-        runControllersRef.current.delete(conversationId);
-        setConversationRunning(conversationId, false);
+      if (runViewsRef.current.get(conversationId)?.controller === controller) {
+        setRunView(conversationId);
+        setReconnecting((current) => ({ ...current, [conversationId]: false }));
+        updateConversationMessages(conversationId, (current) => current.map((message) => message.id === currentTutorId ? { ...message, thinking: undefined } : message));
+        void syncConversationTitle(conversationId).catch(() => undefined);
       }
-      updateConversationMessages(conversationId, (current) => current.map((message) => message.id === tutorId ? { ...message, thinking: undefined } : message));
-      void syncConversationTitle(conversationId).catch(() => undefined);
     }
   }
 
   async function handleAttachment(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (!file) return;
+    if (!file || !canSend) return;
     event.target.value = "";
     const conversationId = selectedId || await startConversation();
     if (!conversationId) return;
@@ -823,54 +889,46 @@ export default function ChatPage() {
     }
   }
 
-  async function decideTool(toolCallId: string, approved: boolean) {
-    if (!selectedId || !toolCallId) return;
-    const conversationId = selectedId;
+  function confirmTool(id: string, tutorId: string, toolCallId: string, approved: boolean) {
+    updateConversationMessages(id, (current) => current.map((message) => {
+      if (message.id !== tutorId) return message;
+      const tool = message.tools?.find((item) => item.toolCallId === toolCallId);
+      if (!tool || tool.state !== "approval") return message;
+      // A decision supersedes the approval state in both the tool index and its inline segment.
+      const rest = message.tools?.filter((item) => item !== tool);
+      return mergeMessageTool({ ...message, tools: rest }, { ...tool, state: approved ? "running" : "rejected" });
+    }));
+  }
+
+  async function decideTool(tutorId: string, toolCallId: string, approved: boolean) {
+    if (!toolCallId || !selectedRun?.runId || runViewsRef.current.get(selectedId) !== selectedRun) return;
+    const pending = messages.find((message) => message.id === tutorId)?.tools?.find((tool) => tool.toolCallId === toolCallId);
+    if (pending?.state !== "approval" || pending.approvalRunId !== selectedRun.runId) return;
     setFailure(null);
-    setConversationFailure(conversationId, undefined);
-    if (!approved) {
-      const rejected = rejectedToolCallsRef.current.get(conversationId) ?? new Set<string>();
-      rejected.add(toolCallId);
-      rejectedToolCallsRef.current.set(conversationId, rejected);
-    }
-    updateConversationMessages(conversationId, (current) => current.map((message) => ({
-      ...message,
-      tools: message.tools?.map((tool) => tool.toolCallId === toolCallId
-        ? { ...tool, state: approved ? "running" : "rejected" }
-        : tool),
-    })));
+    setConversationFailure(selectedId, undefined);
     try {
-      await chatApi.approve(conversationId, toolCallId, approved);
-      updateConversationMessages(conversationId, (current) => current.map((message) => ({
-        ...message,
-        tools: message.tools?.map((tool) => {
-          if (tool.toolCallId !== toolCallId) return tool;
-          if (!approved) return { ...tool, state: "rejected" };
-          if (tool.state === "complete" || tool.state === "error" || tool.state === "rejected") return tool;
-          return { ...tool, state: "running" };
-        }),
-      })));
+      await chatApi.approve(selectedId, toolCallId, approved, selectedRun.runId);
+      if (runViewsRef.current.get(selectedId) !== selectedRun) return;
+      confirmTool(selectedId, tutorId, toolCallId, approved);
       setNotice(approved ? "已允许这次工具调用" : "已拒绝这次工具调用");
     } catch (approvalError) {
-      rejectedToolCallsRef.current.get(conversationId)?.delete(toolCallId);
-      updateConversationMessages(conversationId, (current) => current.map((message) => ({
-        ...message,
-        tools: message.tools?.map((tool) => tool.toolCallId === toolCallId
-          ? { ...tool, state: "error" }
-          : tool),
-      })));
-      setConversationFailure(conversationId, classifyFailure(approvalError, "approval"));
+      if (refreshStaleRun(approvalError)) return;
+      if (runViewsRef.current.get(selectedId) !== selectedRun) return;
+      setConversationFailure(selectedId, classifyFailure(approvalError, "approval"));
     }
   }
 
   async function steerMessage() {
     const text = draft.trim();
-    if (!selectedId || !text || !isStreaming) return;
+    if (!text || !selectedRun?.runId || runViewsRef.current.get(selectedId) !== selectedRun) return;
     try {
-      await chatApi.steer(selectedId, text);
+      await chatApi.steer(selectedId, text, selectedRun.runId);
+      if (runViewsRef.current.get(selectedId) !== selectedRun) return;
       setDraft("");
       setNotice("引导已加入当前运行");
     } catch (steerError) {
+      if (refreshStaleRun(steerError)) return;
+      if (runViewsRef.current.get(selectedId) !== selectedRun) return;
       setNotice(steerError instanceof Error ? steerError.message : "发送引导失败");
     }
   }
@@ -882,10 +940,11 @@ export default function ChatPage() {
   }
 
   function deleteConversation(id: string) {
-    runControllersRef.current.get(id)?.abort();
-    runControllersRef.current.delete(id);
-    setConversationRunning(id, false);
     void chatApi.delete(id).then(() => {
+      historyControllersRef.current.get(id)?.abort();
+      runViewsRef.current.get(id)?.controller.abort();
+      setRunView(id);
+      forget(id);
       const remaining = conversations.filter((conversation) => conversation.id !== id);
       setConversations(remaining);
       setMessagesByConversation((current) => {
@@ -898,7 +957,11 @@ export default function ChatPage() {
         delete next[id];
         return next;
       });
-      rejectedToolCallsRef.current.delete(id);
+      setReferencesByConversation((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
       if (selectedId === id) {
         const next = remaining[0];
         setSelectedId(next?.id ?? "");
@@ -1000,7 +1063,7 @@ export default function ChatPage() {
   }
 
   async function recoverFailure() {
-    if (!visibleFailure) return;
+    if (!visibleFailure || visibleFailure.action === "none") return;
     if (visibleFailure.action === "settings") {
       setFailure(null);
       if (selectedId) setConversationFailure(selectedId, undefined);
@@ -1008,7 +1071,7 @@ export default function ChatPage() {
       return;
     }
     if (visibleFailure.action === "reload") {
-      if (selectedId) await selectConversation(selectedId);
+      if (workspaceLoaded && selectedId) await selectConversation(selectedId);
       else window.location.reload();
       return;
     }
@@ -1022,9 +1085,9 @@ export default function ChatPage() {
     <main className={`${styles.workspace} ${contextCollapsed ? styles.contextCollapsed : ""}`}>
       <AppSidebar historyMode="chat" activeSection={isDraftConversation ? "new" : undefined} conversations={conversations} selectedConversationId={selectedId} runningConversationIds={runningConversationIds} onNewConversation={prepareNewConversation} onSelectConversation={(id) => { void selectConversation(id); }} onRenameConversation={renameConversation} onDeleteConversation={deleteConversation} />
 
-      <section className={styles.chatSurface} aria-label="数学对话">
+      <section className={styles.chatSurface} aria-label="学习对话">
         <header className={styles.chatHeader}>
-          <div><div className={styles.breadcrumb}><span>数学</span><span>/</span><strong>{selectedConversation?.title ?? "新的数学问题"}</strong></div></div>
+          <div><div className={styles.breadcrumb}><span>自学</span><span>/</span><strong>{selectedConversation?.title ?? "新对话"}</strong></div></div>
           <div className={styles.headerActions}>{contextCollapsed && <button className={styles.iconButton} type="button" aria-label="展开学习上下文" title="展开学习上下文" onClick={() => setContextCollapsed(false)}><PanelRightOpen size={17} /></button>}</div>
         </header>
 
@@ -1035,7 +1098,7 @@ export default function ChatPage() {
               key={message.id}
               message={message}
               pending={isStreaming && index === messages.length - 1 && message.role === "tutor" && !message.text && !message.thinking && !message.tools?.length}
-              onDecideTool={(toolCallId, approved) => void decideTool(toolCallId, approved)}
+              onDecideTool={(toolCallId, approved) => decideTool(message.id, toolCallId, approved)}
             />)}
           </div>
         </div>
@@ -1044,11 +1107,19 @@ export default function ChatPage() {
           {visibleFailure && <div className={`${styles.failureBanner} ${styles[`failure_${visibleFailure.kind}`]}`} role="alert">
             <AlertCircle size={17} />
             <div><strong>{visibleFailure.title}</strong><p>{visibleFailure.detail}</p></div>
-            <button className={styles.failureAction} type="button" onClick={() => void recoverFailure()}>
+            {visibleFailure.action !== "none" && <button className={styles.failureAction} type="button" onClick={() => void recoverFailure()}>
               {visibleFailure.action === "settings" ? <Settings2 size={14} /> : <RefreshCw size={14} />}
               {visibleFailure.action === "settings" ? "打开设置" : visibleFailure.action === "reload" ? "重新加载" : "重试"}
-            </button>
+            </button>}
             <button className={styles.failureDismiss} type="button" aria-label="关闭错误提示" onClick={() => { setFailure(null); if (selectedId) setConversationFailure(selectedId, undefined); }}><X size={14} /></button>
+          </div>}
+          {reconnecting[selectedId] && <div className={styles.notice} role="status">连接中断，正在恢复回答。无需重复发送。</div>}
+          {unsentMessages[selectedId] && <div className={styles.notice} role="status">
+            <span>这段对话已有回答在生成，刚才的问题尚未发送。</span>
+            <button type="button" className={styles.restoreDraft} onClick={() => {
+              setDraft([draft, unsentMessages[selectedId]].filter(Boolean).join("\n"));
+              setUnsentMessages((current) => ({ ...current, [selectedId]: "" }));
+            }}>恢复问题</button>
           </div>}
           {notice && <div className={styles.notice} role="status"><span>{notice}</span><button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}><X size={14} /></button></div>}
           {attachedFile && <div className={styles.attachmentChip}><FileText size={14} /><span>{attachedFile.name}{attachedFile.status === "uploading" ? " · 上传中" : ""}</span><button type="button" aria-label="移除附件" onClick={() => setAttachedFile(null)}><X size={13} /></button></div>}
@@ -1057,7 +1128,7 @@ export default function ChatPage() {
             <div className={styles.composerToolbar}>
               <div className={styles.composerTools}>
                 <input ref={fileInputRef} className="srOnly" type="file" accept="image/*,.pdf" onChange={handleAttachment} />
-                <button className={styles.toolButton} type="button" aria-label="添加附件" title="添加附件" onClick={() => fileInputRef.current?.click()}><Paperclip size={16} /></button>
+                <button className={styles.toolButton} type="button" disabled={!canSend} aria-label="添加附件" title="添加附件" onClick={() => fileInputRef.current?.click()}><Paperclip size={16} /></button>
                 <div ref={modelPickerRef} className={styles.modelPicker}>
                   <button className={styles.modelButton} type="button" aria-expanded={showModelMenu} onClick={toggleModelMenu}><Sparkles size={14} /><span>{selectedModelOption?.name ?? (modelOptions.length ? "选择模型" : "配置模型")}</span>{selectedModelOption?.reasoning && <small>{thinkingLevelLabel(selectedModel?.thinkingLevel ?? "off")}</small>}<ChevronDown size={14} /></button>
                   {showModelMenu && <div className={styles.modelMenu} role="dialog" aria-label="选择模型">
@@ -1098,7 +1169,7 @@ export default function ChatPage() {
                   </div>}
                 </div>
               </div>
-              {isStreaming ? <span className={styles.streamingActions}><button className={styles.steerButton} type="button" onClick={() => void steerMessage()} disabled={!draft.trim()}><ArrowUp size={14} />引导</button><button className={styles.stopButton} type="button" onClick={stopStreaming}><Pause size={15} />停止</button></span> : <button className={styles.sendButton} type="submit" disabled={!draft.trim()} aria-label="发送消息" title="发送消息"><ArrowUp size={17} /></button>}
+              {isStreaming ? <span className={styles.streamingActions}><button className={styles.steerButton} type="button" onClick={() => void steerMessage()} disabled={!selectedRun?.runId || !draft.trim()}><ArrowUp size={14} />引导</button><button className={styles.stopButton} type="button" onClick={stopStreaming} disabled={!selectedRun?.runId} title={selectedRun?.runId ? undefined : "正在确认本轮回答"}><Pause size={15} />停止</button></span> : <button className={styles.sendButton} type="submit" disabled={!canSend || !draft.trim()} aria-label="发送消息" title="发送消息"><ArrowUp size={17} /></button>}
             </div>
           </form>
           <p className={styles.composerFootnote}>Chalk 会先帮你找到思路，再一起完成步骤</p>
@@ -1122,7 +1193,7 @@ function MessageBubble({
 }: {
   message: Message;
   pending?: boolean;
-  onDecideTool: (toolCallId: string, approved: boolean) => void;
+  onDecideTool: (toolCallId: string, approved: boolean) => Promise<void>;
 }) {
   if (message.role === "student") return <div className={styles.studentMessage}><div className={styles.studentBubble}>{message.attachment && <div className={styles.attachmentPreview}><FileText size={14} /><span>{message.attachment}</span></div>}<p>{message.text}</p></div><time>{message.time}</time></div>;
   const segments = message.segments.length ? message.segments : [
@@ -1133,7 +1204,7 @@ function MessageBubble({
     <div className={styles.messageAuthor}>
       <span className={styles.tutorAvatar}>C</span><strong>Chalk</strong>
       <span>{message.time}</span>
-      {message.runStatus && <span className={`${styles.runStatus} ${styles[`run_${message.runStatus}`]}`}>{message.runStatus === "aborted" ? "已停止" : "未完成"}</span>}
+      {message.runStatus && <span className={`${styles.runStatus} ${styles[`run_${message.runStatus}`]}`}>{runStatusLabels[message.runStatus]}</span>}
     </div>
     {(pending || message.thinking === "running") && <div className={styles.thinkingLine}><LoaderCircle size={15} className={styles.spin} />Thinking…</div>}
     {segments.map((segment, index) => segment.kind === "tool"
@@ -1155,7 +1226,16 @@ function MessageBubble({
   </div>;
 }
 
-function ToolActivity({ tool, onApprove, onDeny }: { tool: MessageTool; onApprove: () => void; onDeny: () => void }) {
+function ToolActivity({ tool, onApprove, onDeny }: { tool: MessageTool; onApprove: () => Promise<void>; onDeny: () => Promise<void> }) {
+  const [submitting, setSubmitting] = useState(false);
+  async function decide(action: () => Promise<void>) {
+    setSubmitting(true);
+    try {
+      await action();
+    } finally {
+      setSubmitting(false);
+    }
+  }
   const detail = tool.state === "approval"
     ? "等待你的确认。"
     : tool.state === "error"
@@ -1174,7 +1254,7 @@ function ToolActivity({ tool, onApprove, onDeny }: { tool: MessageTool; onApprov
         <summary>查看结果<ChevronDown size={13} /></summary>
         <p>{tool.result}</p>
       </details>}
-      {tool.state === "approval" && <div className={styles.approvalActions}><button className={styles.approveButton} type="button" onClick={onApprove}><Check size={14} />允许</button><button className={styles.denyButton} type="button" onClick={onDeny}>拒绝</button></div>}
+      {tool.state === "approval" && <div className={styles.approvalActions}><button className={styles.approveButton} type="button" disabled={submitting} onClick={() => void decide(onApprove)}><Check size={14} />允许</button><button className={styles.denyButton} type="button" disabled={submitting} onClick={() => void decide(onDeny)}>拒绝</button></div>}
     </div>
   </div>;
 }

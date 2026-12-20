@@ -1,7 +1,7 @@
 import type { Conversation } from '../api';
 
 export function formatConversationTitle(conversation: Conversation) {
-  return conversation.title?.trim() || '新的数学问题';
+  return conversation.title?.trim() || '新对话';
 }
 
 export function conversationGroup(updatedAt: string): '今天' | '昨天' | '过去 7 天' | '过去 30 天' {

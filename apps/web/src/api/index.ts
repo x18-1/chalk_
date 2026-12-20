@@ -6,6 +6,8 @@ export {
   type ChatMessage,
   type ChatModel,
   type ChatStreamEvent,
+  type ChatRunSource,
+  type ChatSnapshot,
   type Conversation,
   type ModelRef,
   type ModelSelection,
@@ -68,6 +70,7 @@ export {
   telemetryApi,
   type AgentRun,
   type AgentRunStatus,
+  type TraceSpan,
   type ConversationObservationDetail,
   type ConversationObservationSummary,
 } from './telemetry';

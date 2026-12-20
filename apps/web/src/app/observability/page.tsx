@@ -9,7 +9,7 @@ FORM: A diagnostic ledger staged as a management console rather than a dashboard
 */
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -30,6 +30,7 @@ import {
   ApiRequestError,
   authApi,
   telemetryApi,
+  type TraceSpan,
   type AgentRun,
   type AgentRunStatus,
   type ConversationObservationDetail,
@@ -108,7 +109,85 @@ function EmptyDetail() {
   </div>;
 }
 
+const spanAttributeLabels: Record<string, string> = {
+  providerId: "模型服务", modelProviderId: "模型服务", modelId: "模型", toolName: "工具", skillName: "技能",
+  turns: "模型请求轮数", resultTruncated: "工具结果已截断",
+  operation: "操作", source: "来源", finishReason: "结束原因", status: "结果", errorCategory: "错误分类",
+  baseTokens: "基础上下文估算 token", supplementBudget: "参考资料预算 token", supplementTokens: "参考资料估算 token",
+  providerCount: "资料来源数", failedProviders: "不可用来源数", selectedCount: "已选条目数", droppedCount: "略过条目数",
+  inputTokens: "输入 token", outputTokens: "输出 token", tokensBefore: "压缩前 token", tokensRetained: "保留 token",
+};
+
+function spanDepth(span: TraceSpan, index: Map<string, TraceSpan>) {
+  let parentId: string | null | undefined = span.parentId;
+  let depth = 0;
+  // Keep deeply nested or incomplete traces readable on narrow screens.
+  while (parentId && index.has(parentId) && depth < 6) {
+    depth++;
+    parentId = index.get(parentId)?.parentId;
+  }
+  return depth;
+}
+
+type TraceLoad = { traceId: string; spans?: TraceSpan[]; failed?: boolean };
+
+function TraceDetails({ traceId, spans, failed }: TraceLoad) {
+  if (failed) return <p className={styles.traceState} role="alert">调用链加载失败。请收起后重新展开。</p>;
+  if (!spans?.length) return <p className={styles.traceState} role="status">{spans ? "暂无调用链记录" : "正在读取调用链…"}</p>;
+
+  const index = new Map(spans.map((span) => [span.id, span]));
+  const start = spans[0]!.startedMs;
+  const elapsed = Math.max(1, spans.reduce((end, span) => Math.max(end, span.endedMs), start) - start);
+  return <section className={styles.waterfall} aria-label="调用链时间线">
+    <header><span>Trace ID <code>{traceId}</code></span><span>{spans.length} 个步骤</span></header>
+    {spans.map((span) => {
+      const offset = span.startedMs - start;
+      const duration = Math.max(0, span.endedMs - span.startedMs);
+      const failed = span.status === "error";
+      return <details key={span.id} className={styles.spanDetails}>
+        <summary>
+          <span style={{ paddingInlineStart: spanDepth(span, index) * 12 }}>
+            <ChevronRight size={13} aria-hidden="true" />{span.name}
+          </span>
+          <span className={styles.spanTrack} aria-hidden="true">
+            <i style={{ left: `${100 * offset / elapsed}%`, width: `${100 * duration / elapsed}%` }} className={failed ? styles.statusFailed : undefined} />
+          </span>
+          <span>{formatDuration(duration)}</span>
+          <span className={failed ? styles.statusFailed : styles.statusCompleted}>{failed ? "异常" : "正常"}</span>
+        </summary>
+        <dl>
+          <dt>Span ID</dt><dd>{span.id}</dd>
+          {span.parentId && <><dt>父级 Span ID</dt><dd>{span.parentId}</dd></>}
+          <dt>开始时间</dt><dd>+{formatDuration(offset)}</dd>
+          {Object.entries(spanAttributeLabels).map(([key, label]) => {
+            const value = span.attributes[key];
+            if (typeof value === "boolean") return <Fragment key={key}><dt>{label}</dt><dd>{value ? "是" : "否"}</dd></Fragment>;
+            if (typeof value !== "string" && typeof value !== "number") return null;
+            return <Fragment key={key}><dt>{label}</dt><dd>{value}</dd></Fragment>;
+          })}
+          {span.events.map((event, i) => <Fragment key={i}>
+            <dt>+{formatDuration(event.timeMs - start)}</dt><dd>{event.name}</dd>
+          </Fragment>)}
+        </dl>
+      </details>;
+    })}
+  </section>;
+}
+
 function RunTable({ runs }: { runs: AgentRun[] }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [trace, setTrace] = useState<TraceLoad | null>(null);
+  const traceId = runs.find((run) => run.id === expanded)?.traceId;
+  useEffect(() => {
+    if (!traceId) return;
+    const controller = new AbortController();
+    void telemetryApi.getTrace(traceId, controller.signal).then(({ spans }) => {
+      if (!controller.signal.aborted) setTrace({ traceId, spans: [...spans].sort((a, b) => a.startedMs - b.startedMs) });
+    }).catch(() => {
+      if (!controller.signal.aborted) setTrace({ traceId, failed: true });
+    });
+    return () => controller.abort();
+  }, [traceId]);
   if (runs.length === 0) {
     return <div className={styles.noRuns}><Activity size={17} /><span>这段会话还没有已持久化的调用摘要。</span></div>;
   }
@@ -125,16 +204,28 @@ function RunTable({ runs }: { runs: AgentRun[] }) {
         <span role="columnheader">成本</span>
         <span role="columnheader">错误分类</span>
       </div>
-      {runs.map((run) => <div className={styles.runRow} role="row" key={run.id}>
-        <span className={styles.runId} role="cell" title={run.id}>{compactId(run.id)}</span>
-        <span role="cell"><StatusMark status={run.status} /></span>
-        <span className={styles.runModel} role="cell" title={formatModel(run)}>{formatModel(run)}</span>
-        <span role="cell">{formatTokens(run.inputTokens)}</span>
-        <span role="cell">{formatTokens(run.outputTokens)}</span>
-        <span role="cell">{formatDuration(run.durationMs)}</span>
-        <span role="cell">{formatCost(run.totalCost)}</span>
-        <span className={styles.runError} role="cell" title={run.errorCategory ?? undefined}>{run.errorCategory ?? "--"}</span>
-      </div>)}
+      {runs.map((run) => <Fragment key={run.id}>
+        <div className={styles.runRow} role="row">
+          <span className={styles.runId} role="cell" title={run.id}>
+            {run.traceId ? <button
+              type="button"
+              aria-label={`调用链 ${run.id}`}
+              aria-expanded={expanded === run.id}
+              onClick={() => { setTrace(null); setExpanded(expanded === run.id ? null : run.id); }}
+            ><ChevronRight size={14} />{compactId(run.id)}</button> : compactId(run.id)}
+          </span>
+          <span role="cell"><StatusMark status={run.status} /></span>
+          <span className={styles.runModel} role="cell" title={formatModel(run)}>{formatModel(run)}</span>
+          <span role="cell">{formatTokens(run.inputTokens)}</span>
+          <span role="cell">{formatTokens(run.outputTokens)}</span>
+          <span role="cell">{formatDuration(run.durationMs)}</span>
+          <span role="cell">{formatCost(run.totalCost)}</span>
+          <span className={styles.runError} role="cell" title={run.errorCategory ?? undefined}>{run.errorCategory ?? "--"}</span>
+        </div>
+        {expanded === run.id && run.traceId && <div role="row">
+          <div className={styles.traceCell} role="cell" aria-colspan={8}><TraceDetails {...(trace ?? { traceId: run.traceId })} /></div>
+        </div>}
+      </Fragment>)}
     </div>
   </div>;
 }
@@ -171,7 +262,7 @@ function ConversationDetail({ detail, state }: { detail: ConversationObservation
     <section className={styles.runsSection} aria-labelledby="run-history-title">
       <div className={styles.runsHeader}>
         <h3 id="run-history-title">调用记录</h3>
-        <span>{summary.latestErrorCategory ? `最近异常：${summary.latestErrorCategory}` : "仅包含结构化调用摘要"}</span>
+        <span>{summary.latestErrorCategory ? `最近异常：${summary.latestErrorCategory}` : detail.runs.some((run) => run.traceId) ? "点击调用 ID 展开调用链" : "仅包含结构化调用摘要"}</span>
       </div>
       <RunTable runs={detail.runs} />
     </section>
@@ -222,14 +313,14 @@ export default function ObservabilityPage() {
   useEffect(() => { void loadOverview(); }, []);
 
   useEffect(() => {
-    if (!selectedConversationId || state !== "ready") {
+    if (!selectedSummary || state !== "ready") {
       setDetail(null);
       setDetailState("idle");
       return;
     }
     const controller = new AbortController();
     setDetailState("loading");
-    void telemetryApi.getConversation(selectedConversationId, controller.signal)
+    void telemetryApi.getConversation(selectedSummary.conversationId, controller.signal)
       .then((data) => {
         setDetail(data);
         setDetailState("ready");
@@ -240,7 +331,7 @@ export default function ObservabilityPage() {
         setDetailState("error");
       });
     return () => controller.abort();
-  }, [selectedConversationId, state]);
+  }, [selectedSummary, state]);
 
   if (state === "forbidden") {
     return <main className={styles.accessPage}>

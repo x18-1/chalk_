@@ -210,7 +210,7 @@ async function sendAndWait(
   await page.getByLabel('消息内容').fill(text);
   await expect(page.getByRole('button', { name: '发送消息' })).toBeEnabled();
   await page.getByRole('button', { name: '发送消息' }).click();
-  await expect(page.getByLabel('数学对话').getByText(text, { exact: true })).toBeVisible();
+  await expect(page.getByLabel('学习对话').getByRole('paragraph').and(page.getByText(text, { exact: true }))).toBeVisible();
   await expect(replies).toHaveCount(replyCount + 1);
   await expect(page.getByRole('button', { name: '发送消息' })).toBeVisible();
   await expect.poll(() => captured.length).toBe(before + 1);
@@ -333,7 +333,7 @@ test('student can switch models from the composer and the next run uses it', asy
 
       const initialRequest = await sendAndWait(page, '验证初始模型', alphaModel.reply, captured);
       expect(initialRequest?.model).toBe(alphaModel.id);
-      await expect(page.getByLabel('数学对话').getByText(alphaModel.reply, { exact: true })).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(alphaModel.reply, { exact: true })).toBeVisible();
 
       await page.getByRole('button', { name: alphaModel.name, exact: true }).click();
       const modelDialog = page.getByRole('dialog', { name: '选择模型' });
@@ -347,7 +347,7 @@ test('student can switch models from the composer and the next run uses it', asy
 
       const switchedRequest = await sendAndWait(page, '验证切换后的模型', betaModel.reply, captured);
       expect(switchedRequest?.model).toBe(betaModel.id);
-      await expect(page.getByLabel('数学对话').getByText(betaModel.reply, { exact: true })).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(betaModel.reply, { exact: true })).toBeVisible();
 
       await page.reload();
       await expect(page.getByLabel('消息内容')).toBeVisible();

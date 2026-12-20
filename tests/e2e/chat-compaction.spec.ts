@@ -6,20 +6,21 @@ import { expect, test, type Page } from '@playwright/test';
 const apiBaseUrl = (process.env.E2E_API_URL ?? 'http://localhost:3001').replace(/\/$/, '');
 const fixturePrefix = 'E2E Compact Fixture';
 const conversationPrefix = '浏览器压缩上下文';
-const earlyFact = 'SECRET_FACT_AB_EQUALS_AC';
-const recentAnchor = '最近必须保留：连接 AC';
-const summaryText = '已总结早期条件。';
+const earlyFact = 'EARLY_READING_DETAIL';
+const recentAnchor = '最近必须保留：从原文找出描写心情的句子';
+const summaryText = '学生已读完第一段，正在分析人物心情。';
 const alphaModel = {
   id: 'fixture-compact-a',
   name: 'Fixture Compact A',
-  reply: '先写一个已知关系。',
+  reply: '请找一个能体现人物心情的词。',
 } as const;
 const betaModel = {
   id: 'fixture-compact-b',
   name: 'Fixture Compact B',
-  reply: '先写一个已知关系。',
+  reply: '请找一个能体现人物心情的词。',
 } as const;
-const earlyMessage = `早期条件：三角形 ABC 中 AB = AC。${earlyFact}。${'甲'.repeat(2_000)}`;
+const smallerWindow = 16_384;
+const earlyMessage = `第一段写了主人公重返故乡。${earlyFact}。${'甲'.repeat(14_000)}`;
 const recentMessage = `${recentAnchor}。${'乙'.repeat(1_200)}`;
 
 type DefaultModel = {
@@ -96,8 +97,10 @@ function streamFixtureResponse(
 }
 
 function isSummarizationRequest(body: Record<string, unknown> | undefined) {
-  const text = JSON.stringify(body ?? {});
-  return text.includes('summarization') || text.includes('<conversation>');
+  const messages = body?.messages;
+  return Array.isArray(messages) && messages.some((message) =>
+    (message.role === 'system' || message.role === 'developer')
+      && String(message.content).includes('Summarize the earlier part of this teaching conversation'));
 }
 
 function replyForRequest(body: Record<string, unknown>) {
@@ -221,7 +224,7 @@ async function sendAndWait(
   await page.getByLabel('消息内容').fill(text);
   await expect(page.getByRole('button', { name: '发送消息' })).toBeEnabled();
   await page.getByRole('button', { name: '发送消息' }).click();
-  await expect(page.getByLabel('数学对话').getByText(text, { exact: true })).toBeVisible();
+  await expect(page.getByLabel('学习对话').getByRole('paragraph').and(page.getByText(text, { exact: true }))).toBeVisible();
   await expect(replies).toHaveCount(replyCount + 1);
   await expect(page.getByRole('button', { name: '发送消息' })).toBeVisible();
   await expect.poll(() => captured.length).toBe(before + expectedNewRequests);
@@ -249,7 +252,9 @@ function fixtureModelPayload(model: { id: string; name: string }) {
     name: model.name,
     reasoning: false,
     input: ['text'],
-    contextWindow: 1_024,
+    // The old passage alone exceeds the smaller model’s input budget. The
+    // system prompt, tool declarations, recent passage and final summary fit.
+    contextWindow: model.id === alphaModel.id ? 128_000 : smallerWindow,
     maxTokens: 8_192,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   };
@@ -351,8 +356,8 @@ test('student still sees original history after context compaction', async ({ pa
 
       await sendAndWait(page, earlyMessage, alphaModel.reply, captured);
       await sendAndWait(page, recentMessage, alphaModel.reply, captured);
-      await expect(page.getByLabel('数学对话').getByText(earlyFact)).toBeVisible();
-      await expect(page.getByLabel('数学对话').getByText(recentAnchor)).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(earlyFact)).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(recentAnchor)).toBeVisible();
 
       await page.getByRole('button', { name: alphaModel.name, exact: true }).click();
       const modelDialog = page.getByRole('dialog', { name: '选择模型' });
@@ -369,17 +374,26 @@ test('student still sees original history after context compaction', async ({ pa
         '验证压缩后的上下文',
         betaModel.reply,
         captured,
-        2,
+        3,
       );
-      const summaryRequest = afterSwitch.find(isSummarizationRequest);
+      const summaries = afterSwitch.filter(isSummarizationRequest);
+      expect(summaries).toHaveLength(2);
+      expect(JSON.stringify(summaries[0])).toContain(earlyFact);
+      expect(JSON.stringify(summaries[1])).toContain(summaryText);
       const chatRequest = [...afterSwitch].reverse().find((body) => !isSummarizationRequest(body));
-      expect(summaryRequest, JSON.stringify(afterSwitch)).toBeTruthy();
+      for (const request of afterSwitch) {
+        const output = Number(request.max_completion_tokens ?? request.max_tokens);
+        expect(output).toBeGreaterThan(0);
+        const serialized = JSON.stringify({ messages: request.messages, tools: request.tools });
+        const input = Math.ceil(Array.from(serialized).reduce((n, char) => n + (char.charCodeAt(0) > 127 ? 4 : 1), 0) / 4);
+        expect(input + output).toBeLessThanOrEqual(smallerWindow);
+      }
       expect(JSON.stringify(chatRequest)).toContain(summaryText);
       expect(JSON.stringify(chatRequest)).toContain(recentAnchor);
       expect(JSON.stringify(chatRequest)).not.toContain(earlyFact);
 
-      await expect(page.getByLabel('数学对话').getByText(earlyFact)).toBeVisible();
-      await expect(page.getByLabel('数学对话').getByText(recentAnchor)).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(earlyFact)).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(recentAnchor)).toBeVisible();
 
       const persisted = await loadConversationMessages(page, session.conversationId!);
       const persistedText = JSON.stringify(persisted);
@@ -389,8 +403,8 @@ test('student still sees original history after context compaction', async ({ pa
 
       await page.reload();
       await expect(page.getByLabel('消息内容')).toBeVisible();
-      await expect(page.getByLabel('数学对话').getByText(earlyFact)).toBeVisible();
-      await expect(page.getByLabel('数学对话').getByText(recentAnchor)).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(earlyFact)).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(recentAnchor)).toBeVisible();
       await expect(page.getByText(summaryText, { exact: true })).toHaveCount(0);
     } finally {
       await restoreCompactWorkspace(page, session);

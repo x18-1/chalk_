@@ -1078,7 +1078,7 @@ test('keeps the primary action visible in a long classroom generation panel', as
       status: 'completed',
       attempt: 1,
       prompt: null,
-      model: { providerId: 'deepseek', modelId: 'deepseek-v4-flash' },
+      model: { providerId: 'deepseek', modelId: 'deepseek-flash' },
       error: null,
       startedAt: now,
       finishedAt: now,

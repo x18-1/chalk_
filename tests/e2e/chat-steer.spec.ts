@@ -304,7 +304,7 @@ test('student can steer an in-flight reply from the browser', async ({ page }) =
       await page.reload();
       await expect(page.getByText(firstReply)).toBeVisible();
       await expect(page.getByText(steeredReply)).toBeVisible();
-      await expect(page.getByLabel('数学对话').getByText(steerPrompt)).toBeVisible();
+      await expect(page.getByLabel('学习对话').getByText(steerPrompt)).toBeVisible();
       await expect(page.getByText('已停止', { exact: true })).toHaveCount(0);
     } finally {
       await restoreSteerWorkspace(page, session);

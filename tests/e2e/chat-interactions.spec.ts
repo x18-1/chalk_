@@ -183,10 +183,15 @@ test('stops only the selected conversation when two conversations are answering'
   const promptB = `启动 B ${suffix}`;
   const conversationA = await createConversation(page, titleA);
   const conversationB = await createConversation(page, titleB);
-  const abortedConversationIds: string[] = [];
+  const aborts: unknown[] = [];
+  const runId = '55b05b44-e951-4920-bb0c-3bd91216bcb8';
   const releaseStreams = new Map<string, () => void>();
 
   try {
+    await page.route(`**/chat/${conversationA}/runs/${runId}/events`, async (route) => {
+      await new Promise<void>((resolve) => releaseStreams.set('tail', resolve));
+      await route.abort().catch(() => undefined);
+    });
     await page.route('**/chat/*/stream', async (route) => {
       const conversationId = new URL(route.request().url()).pathname.split('/').at(-2);
       if (!conversationId) return route.abort();
@@ -194,12 +199,12 @@ test('stops only the selected conversation when two conversations are answering'
       await route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: `event: message_completed\ndata: ${JSON.stringify({ message: { role: 'assistant', content: [{ type: 'text', text: `${conversationId} completed` }], stopReason: 'stop' } })}\n\n`,
+        body: `id: 1\nevent: run_started\ndata: ${JSON.stringify({ runId })}\n\n`,
       }).catch(() => undefined);
     });
     await page.route('**/chat/*/abort', async (route) => {
       const conversationId = new URL(route.request().url()).pathname.split('/').at(-2);
-      if (conversationId) abortedConversationIds.push(conversationId);
+      aborts.push({ conversationId, ...route.request().postDataJSON() });
       await route.fulfill({ json: { ok: true } });
     });
 
@@ -216,8 +221,15 @@ test('stops only the selected conversation when two conversations are answering'
     await expect.poll(() => releaseStreams.has(conversationB)).toBe(true);
 
     await recentConversations.getByRole('button', { name: new RegExp(`^${promptA}( 正在回答)?$`) }).click();
-    await page.getByRole('button', { name: '停止' }).click();
-    await expect.poll(() => abortedConversationIds).toEqual([conversationA]);
+    const stop = page.getByRole('button', { name: '停止', exact: true });
+    await page.getByLabel('消息内容').fill('补充说明');
+    await expect(stop).toBeDisabled();
+    await expect(page.getByRole('button', { name: '引导', exact: true })).toBeDisabled();
+    expect(aborts).toEqual([]);
+    releaseStreams.get(conversationA)!();
+    await expect(stop).toBeEnabled();
+    await stop.click();
+    await expect.poll(() => aborts).toEqual([{ conversationId: conversationA, runId }]);
     await expect(recentConversations.getByRole('button', { name: `${promptB} 正在回答`, exact: true })).toContainText('正在回答');
   } finally {
     for (const release of releaseStreams.values()) release();
@@ -228,26 +240,32 @@ test('stops only the selected conversation when two conversations are answering'
 
 test('closes a conversation menu on one outside click and shows a clear delete confirmation', async ({ page }) => {
   await signIn(page);
-  const list = page.getByRole('navigation', { name: '最近对话' });
-  const menuButton = list.getByRole('button', { name: /的更多操作$/ }).first();
+  const conversationId = await createConversation(page, '删除确认测试');
+  try {
+    await page.reload();
+    const list = page.getByRole('navigation', { name: '最近对话' });
+    const menuButton = list.getByRole('button', { name: /的更多操作$/ }).first();
 
-  await menuButton.scrollIntoViewIfNeeded();
-  await menuButton.click();
-  await expect(page.getByRole('menuitem', { name: '重命名' })).toBeVisible();
-  await page.getByRole('button', { name: '新建对话' }).click();
-  await expect(page.getByRole('menuitem', { name: '重命名' })).toHaveCount(0);
+    await menuButton.scrollIntoViewIfNeeded();
+    await menuButton.click();
+    await expect(page.getByRole('menuitem', { name: '重命名' })).toBeVisible();
+    await page.getByRole('button', { name: '新建对话' }).click();
+    await expect(page.getByRole('menuitem', { name: '重命名' })).toHaveCount(0);
 
-  await menuButton.click();
-  await page.getByRole('menuitem', { name: '删除' }).click();
-  const confirmation = page.getByRole('dialog', { name: '删除这段对话？' });
-  await expect(confirmation).toContainText('删除这段对话？');
-  await expect(confirmation).toContainText('删除后，对话记录将无法恢复。');
-  const confirmationBox = await confirmation.boundingBox();
-  const viewport = page.viewportSize();
-  expect(confirmationBox && viewport && Math.abs(confirmationBox.x + confirmationBox.width / 2 - viewport.width / 2) < 2).toBe(true);
-  expect(confirmationBox && viewport && Math.abs(confirmationBox.y + confirmationBox.height / 2 - viewport.height / 2) < 2).toBe(true);
-  await confirmation.getByRole('button', { name: '取消' }).click();
-  await expect(confirmation).toHaveCount(0);
+    await menuButton.click();
+    await page.getByRole('menuitem', { name: '删除' }).click();
+    const confirmation = page.getByRole('dialog', { name: '删除这段对话？' });
+    await expect(confirmation).toContainText('删除这段对话？');
+    await expect(confirmation).toContainText('删除后，对话记录将无法恢复。');
+    const confirmationBox = await confirmation.boundingBox();
+    const viewport = page.viewportSize();
+    expect(confirmationBox && viewport && Math.abs(confirmationBox.x + confirmationBox.width / 2 - viewport.width / 2) < 2).toBe(true);
+    expect(confirmationBox && viewport && Math.abs(confirmationBox.y + confirmationBox.height / 2 - viewport.height / 2) < 2).toBe(true);
+    await confirmation.getByRole('button', { name: '取消' }).click();
+    await expect(confirmation).toHaveCount(0);
+  } finally {
+    await deleteConversation(page, conversationId);
+  }
 });
 
 test('keeps the learning workspace visible while switching protected routes', async ({ page }) => {
@@ -466,7 +484,7 @@ test('keeps a structured provider failure above the composer without overflow', 
     await page.getByLabel('消息内容').fill('触发结构化错误状态');
     await page.getByRole('button', { name: '发送消息' }).click();
 
-    const failure = page.getByRole('region', { name: '数学对话' }).getByRole('alert');
+    const failure = page.getByRole('region', { name: '学习对话' }).getByRole('alert');
     await expect(failure).toContainText('模型服务未完成回答');
     await expect(failure.getByRole('button', { name: '打开设置' })).toBeVisible();
     const composer = page.getByLabel('消息内容').locator('..');

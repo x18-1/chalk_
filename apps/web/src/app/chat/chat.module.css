@@ -82,7 +82,7 @@
 .messageAuthor strong { color: var(--chalk-ink); font-size: 12px; font-weight: 600; }
 .runStatus { padding: 1px 5px; font-size: 10px; border-radius: 4px; }
 .run_aborted { color: var(--chalk-stone); background: var(--chalk-paper-soft); }
-.run_failed { color: var(--chalk-danger); background: #f8e9e6; }
+.run_failed, .run_truncated { color: var(--chalk-danger); background: #f8e9e6; }
 .tutorAvatar { display: grid; width: 22px; height: 22px; color: var(--chalk-paper); font-family: var(--chalk-display); font-size: 12px; font-weight: 600; place-items: center; background: var(--chalk-ink); border-radius: 6px; }
 .tutorCopy { padding-left: 29px; margin-top: 8px; color: var(--chalk-ink); }
 .tutorCopy p, .tutorCopy ul, .tutorCopy ol { max-width: 68ch; margin: 0 0 11px; font-size: 14px; line-height: 1.82; }
@@ -126,6 +126,7 @@
 .failureDismiss:hover { background: rgba(43, 41, 38, 0.08); }
 .notice { display: flex; min-height: 30px; padding: 5px 8px 5px 11px; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; color: var(--chalk-info); font-size: 11px; background: #eaf2f2; border: 1px solid #c6dddf; border-radius: 6px; }
 .notice button, .attachmentChip button { display: grid; width: 22px; height: 22px; padding: 0; color: currentColor; cursor: pointer; place-items: center; background: transparent; border: 0; border-radius: 5px; }
+.notice button.restoreDraft { width: auto; min-height: 26px; padding-inline: 6px; white-space: nowrap; text-decoration: underline; }
 .notice button:hover, .attachmentChip button:hover { background: rgba(53, 106, 120, 0.12); }
 .attachmentChip { display: inline-flex; max-width: 270px; min-height: 27px; padding: 0 5px 0 8px; align-items: center; gap: 6px; margin-bottom: 7px; color: var(--chalk-ink-soft); font-size: 11px; background: var(--chalk-paper-soft); border: 1px solid var(--chalk-border); border-radius: 6px; }
 .attachmentChip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -193,8 +194,8 @@
 .mediaProviderStatus { display: inline-flex; flex: none; align-items: center; gap: 3px; color: var(--chalk-success); font-size: 10px; }
 .mediaProviderCards > p { padding: 22px 10px; margin: 0; color: var(--chalk-stone); font-size: 11px; text-align: center; }
 .sendButton, .stopButton { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; gap: 5px; color: var(--chalk-paper); cursor: pointer; background: var(--chalk-ink); border: 1px solid var(--chalk-ink); border-radius: 6px; transition: background 160ms ease, border-color 160ms ease; }
-.sendButton:hover:not(:disabled), .stopButton:hover { background: var(--chalk-clay-hover); border-color: var(--chalk-clay-hover); }
-.sendButton:disabled { color: var(--chalk-stone); cursor: not-allowed; background: var(--chalk-border-light); border-color: var(--chalk-border-light); }
+.sendButton:hover:not(:disabled), .stopButton:hover:not(:disabled) { background: var(--chalk-clay-hover); border-color: var(--chalk-clay-hover); }
+.sendButton:disabled, .stopButton:disabled { color: var(--chalk-stone); cursor: not-allowed; background: var(--chalk-border-light); border-color: var(--chalk-border-light); }
 .stopButton { width: auto; padding: 0 10px; font-size: 11px; }
 .streamingActions { display: inline-flex; align-items: center; gap: 6px; }
 .steerButton { display: inline-flex; height: 32px; padding: 0 9px; align-items: center; gap: 5px; color: var(--chalk-ink-soft); font-size: 11px; cursor: pointer; background: var(--chalk-paper); border: 1px solid var(--chalk-border); border-radius: 6px; }

@@ -2,7 +2,20 @@ import { apiJson } from './client';
 
 export type AgentRunStatus = 'completed' | 'aborted' | 'failed';
 
+export type TraceSpan = {
+  id: string;
+  traceId: string;
+  parentId: string | null;
+  name: string;
+  startedMs: number;
+  endedMs: number;
+  status: 'ok' | 'error';
+  attributes: Record<string, unknown>;
+  events: Array<{ name: string; timeMs: number }>;
+};
+
 export type AgentRun = {
+  traceId: string | null;
   id: string;
   conversationId: string;
   sessionId: string;
@@ -38,6 +51,10 @@ export type ConversationObservationDetail = {
 };
 
 export const telemetryApi = {
+  getTrace(traceId: string, signal?: AbortSignal) {
+    return apiJson<{ spans: TraceSpan[] }>(`/telemetry/traces/${encodeURIComponent(traceId)}`, { signal });
+  },
+
   listConversations(signal?: AbortSignal) {
     return apiJson<{ conversations: ConversationObservationSummary[] }>('/telemetry/conversations', { signal });
   },

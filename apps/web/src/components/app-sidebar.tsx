@@ -216,8 +216,8 @@ export function AppSidebar({
             {renamingConversationId === conversation.id
               ? <input className={styles.conversationRename} value={renameValue} autoFocus aria-label="重命名会话" onChange={(event) => setRenameValue(event.target.value)} onBlur={() => commitRenameConversation(conversation.id)} onKeyDown={(event) => { if (event.key === "Enter") commitRenameConversation(conversation.id); if (event.key === "Escape") { setRenamingConversationId(null); setRenameValue(""); } }} />
               : onSelectConversation
-                ? <button className={styles.conversationSelect} type="button" aria-current={selectedConversationId === conversation.id ? "page" : undefined} onClick={() => selectConversation(conversation.id)}><strong>{conversation.title}</strong>{runningConversationIds?.has(conversation.id) && <small className={styles.conversationRunning}><LoaderCircle size={11} />正在回答</small>}</button>
-                : <Link className={styles.conversationSelect} href={`/chat?conversation=${conversation.id}`}><strong>{conversation.title}</strong></Link>}
+                ? <button className={styles.conversationSelect} type="button" aria-current={selectedConversationId === conversation.id ? "page" : undefined} onClick={() => selectConversation(conversation.id)}><ConversationLabel title={conversation.title} running={runningConversationIds?.has(conversation.id)} /></button>
+                : <Link className={styles.conversationSelect} href={`/chat?conversation=${conversation.id}`}><ConversationLabel title={conversation.title} running={runningConversationIds?.has(conversation.id)} /></Link>}
             <button data-sidebar-menu className={styles.conversationMenu} type="button" aria-label={`${conversation.title} 的更多操作`} title="更多操作" aria-expanded={openConversationMenu === conversation.id} onClick={(event) => toggleConversationMenu(conversation.id, event.currentTarget)}><MoreHorizontal size={15} /></button>
             {openConversationMenu === conversation.id && conversationMenuPosition && <div data-sidebar-menu className={styles.conversationMenuPopover} style={conversationMenuPosition} role="menu"><button type="button" role="menuitem" onClick={() => startRenameConversation(conversation)}><Pencil size={14} />重命名</button><button type="button" role="menuitem" onClick={() => { setOpenConversationMenu(null); setConversationMenuPosition(null); setPendingDeleteId(conversation.id); }}><Trash2 size={14} />删除</button></div>}
           </div>)}
@@ -271,4 +271,9 @@ function classroomStatusLabel(classroom: SidebarClassroom) {
     return "可开始 · 其余生成中";
   }
   return "正在生成首幕";
+}
+
+
+function ConversationLabel({ title, running }: { title: string; running?: boolean }) {
+  return <><strong>{title}</strong>{running && <small className={styles.conversationRunning}><LoaderCircle size={11} />正在回答</small>}</>;
 }

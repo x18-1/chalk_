@@ -25,7 +25,8 @@ async function signIn(page: Page) {
   await page.getByLabel('邮箱').fill(email);
   await page.getByLabel('密码').fill(password);
   await page.getByRole('button', { name: '进入 Chalk' }).click();
-  await expect(page).toHaveURL(/\/chat(?:\?.*)?$/);
+  await page.waitForURL(/\/chat(?:\?.*)?$/, { timeout: 15_000 });
+  await expect(page.getByLabel('消息内容')).toBeVisible();
 }
 
 async function deleteConversation(page: Page, id: string) {
@@ -266,19 +267,48 @@ test('student can abort an in-flight reply from the browser', async ({ page }) =
           return { status: response.status, body: await response.json() };
         }, { apiUrl: apiBaseUrl, id: session.conversationId });
         expect(history.status).toBe(200);
-        expect(history.body.messages).toEqual(expect.arrayContaining([
-          expect.objectContaining({
-            role: 'assistant',
-            stopReason: 'aborted',
-          }),
-        ]));
-        return true;
-      }).toBe(true);
+        // The abort endpoint acknowledges cancellation before the runtime
+        // commits its final history and clears activeRun.
+        return history.body.messages;
+      }).toEqual(expect.arrayContaining([
+        expect.objectContaining({ role: 'assistant', stopReason: 'aborted' }),
+      ]));
 
       await page.reload();
       await expect(page.getByText('先把已知条件写下来，')).toBeVisible();
       await expect(page.getByText('已停止', { exact: true })).toBeVisible();
     } finally {
+      await restoreAbortWorkspace(page, session);
+    }
+  });
+});
+
+test('refresh and a second browser page can observe and stop the same running reply', async ({ page }) => {
+  const session: Partial<AbortSession> = {};
+  await withAbortFixture(page, async () => {
+    const other = await page.context().newPage();
+    const posts: string[] = [];
+    page.context().on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/stream')) posts.push(request.url());
+    });
+    try {
+      await openStreamingAbort(page, '跨设备恢复回答', session);
+      await page.reload();
+      await other.goto(`/chat?conversation=${session.conversationId}`);
+      for (const client of [page, other]) {
+        const chat = client.getByRole('region', { name: '学习对话' });
+        await expect(chat.getByText('先把已知条件写下来，', { exact: true })).toBeVisible();
+        await expect(chat.locator('[class*="messageColumn"]').getByText('验证中止链路', { exact: true })).toHaveCount(1);
+        await expect(chat.getByRole('button', { name: '停止', exact: true })).toBeVisible();
+      }
+      expect(posts).toHaveLength(1);
+      await other.getByRole('button', { name: '停止', exact: true }).click();
+      for (const client of [page, other]) {
+        await expect(client.getByText('已停止', { exact: true })).toBeVisible();
+        await expect(client.getByRole('button', { name: '发送消息' })).toBeVisible();
+      }
+    } finally {
+      await other.close();
       await restoreAbortWorkspace(page, session);
     }
   });
