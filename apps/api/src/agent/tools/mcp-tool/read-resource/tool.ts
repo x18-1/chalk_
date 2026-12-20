@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox';
-import type { RuntimeTool } from '@chalk/agent-runtime';
+import type { RuntimeTool } from '@chalk/agent-harness';
 import { createReadResourceTool, type ResourceReader } from '../../read/read-resource/tool';
 import { READ_MCP_RESOURCE_PROMPT } from './prompts';
 

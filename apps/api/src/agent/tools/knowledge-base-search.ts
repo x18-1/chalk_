@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox';
 
-import type { RuntimeTool, ToolSummary } from '@chalk/agent-runtime';
+import type { RuntimeTool, ToolSummary } from '@chalk/agent-harness';
 import type { RagQueryResponse } from '../../modules/knowledge-bases/rag-sidecar-client';
 
 export type KnowledgeBaseQueryer = {

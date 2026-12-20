@@ -6,7 +6,7 @@ import {
   ToolExecutionError,
   type RuntimeTool,
   type RuntimeToolContext,
-} from '@chalk/agent-runtime';
+} from '@chalk/agent-harness';
 import { READ_RESOURCE_PROMPT } from './prompts';
 
 export const readResourceParameters = Type.Object({

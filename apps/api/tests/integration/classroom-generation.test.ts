@@ -928,6 +928,9 @@ describe('Classroom outline Generation Run HTTP interface', () => {
     expect(events.at(-1)?.data).toEqual({
       type: 'error',
       error: 'Unable to generate a valid classroom outline',
+      diagnostic: expect.objectContaining({
+        phase: 'stream', errorCode: 'CLASSROOM_OUTLINE_TYPE_UNSUPPORTED', outlinesParsed: 0,
+      }),
     });
   });
 

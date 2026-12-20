@@ -6,7 +6,7 @@ RUN corepack enable && corepack prepare pnpm@11.20.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
-COPY packages/agent-runtime/package.json packages/agent-runtime/package.json
+COPY packages/agent-harness/package.json packages/agent-harness/package.json
 COPY packages/chalkboard/package.json packages/chalkboard/package.json
 RUN pnpm install --frozen-lockfile
 

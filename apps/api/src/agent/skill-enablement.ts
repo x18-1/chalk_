@@ -1,4 +1,4 @@
-import type { SkillSummary } from '@chalk/agent-runtime';
+import type { SkillSummary } from '@chalk/agent-harness';
 
 type SkillSetting = {
   skillName: string;

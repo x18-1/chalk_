@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SkillSummary } from '@chalk/agent-runtime';
+import type { SkillSummary } from '@chalk/agent-harness';
 
 import { resolveEnabledSkillNames } from '../../src/agent/skill-enablement';
 

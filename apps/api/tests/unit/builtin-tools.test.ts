@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { validateToolArguments } from '@earendil-works/pi-ai';
+import { validateToolArguments, type JsonObject } from '@earendil-works/pi-ai';
 
 import { createBuiltinToolRegistry } from '../../src/agent/builtin-tools';
 import type { MemoryService } from '../../src/modules/memory/services/memory.service';
@@ -91,7 +91,7 @@ describe('Chalk built-in tools', () => {
 
     const prepared = tool.prepareArguments!(rawCall.arguments);
     expect(prepared).toMatchObject({ content: { canvas: { background: { color: '#ffffff' } } } });
-    expect(validateToolArguments(tool, { ...rawCall, arguments: prepared as Record<string, unknown> })).toEqual(prepared);
+    expect(validateToolArguments(tool, { ...rawCall, arguments: prepared as JsonObject })).toEqual(prepared);
   });
 
   it('rejects Chat-only scene types and unsupported interactive payloads at the tool schema', () => {

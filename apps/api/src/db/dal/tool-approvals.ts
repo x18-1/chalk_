@@ -75,6 +75,7 @@ export function createToolApprovalsDal(db: Database) {
     },
 
     async create(userId: string, data: {
+      runId?: string;
       conversationId: string;
       toolCallId: string;
       toolName: string;
@@ -104,6 +105,15 @@ export function createToolApprovalsDal(db: Database) {
         .returning();
 
       return result[0]!;
+    },
+
+    async getStatus(userId: string, id: string) {
+      if (!userId) throw new AuthRequiredError();
+      const [row] = await db.select({ status: toolApprovals.status }).from(toolApprovals)
+        .innerJoin(conversations, eq(toolApprovals.conversationId, conversations.id))
+        .where(and(eq(toolApprovals.id, id), eq(conversations.userId, userId)));
+      if (!row) throw new OwnershipError('tool_approval', id);
+      return row.status;
     },
 
     async updateStatus(userId: string, approvalId: string, status: 'approved' | 'rejected') {

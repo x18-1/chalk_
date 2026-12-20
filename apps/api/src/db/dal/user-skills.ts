@@ -7,6 +7,12 @@ function requireUserId(userId: string) { if (!userId) throw new AuthRequiredErro
 
 export function createUserSkillsDal(db: Database) {
   return {
+    async catalog(userId: string) {
+      requireUserId(userId);
+      const { id, name, description, enabled, contentHash, updatedAt } = userSkills;
+      return db.select({ id, name, description, enabled, contentHash, updatedAt }).from(userSkills)
+        .where(eq(userSkills.userId, userId));
+    },
     async list(userId: string) {
       requireUserId(userId);
       return db.select().from(userSkills).where(eq(userSkills.userId, userId));

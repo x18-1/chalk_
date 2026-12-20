@@ -1,14 +1,17 @@
+import { createHash } from 'node:crypto';
+import { createAgentRunsDal } from '../../../db/dal/agent-runs';
+import { traceRun } from '../../../agent/telemetry';
 import {
-  type AgentRuntimeEvent,
-  type RuntimeRunResult,
-} from '@chalk/agent-runtime';
+  submitRun,
+  type RunExecution,
+  type RunKey,
+} from '@chalk/agent-harness';
 import type { ImageContent } from '@earendil-works/pi-ai';
 
 import {
   closeRuntime,
   createUserModelCatalog,
-  createSession,
-  deleteSession,
+  getSessionRepository,
   getActiveRuntime,
   getOrCreateRuntime,
   openSession,
@@ -26,19 +29,14 @@ import type { MemoryService } from '../../memory/services/memory.service';
 import type { KnowledgeBaseQueryer } from '../../../agent/tools/knowledge-base-search';
 
 export type ChatStreamInput = {
+  requestId?: string;
   message: string;
   model?: ModelSelection;
   attachmentIds: string[];
   knowledgeBaseId?: string;
 };
 
-export type ChatMessageRun = {
-  abort(): void;
-  start(listener: (event: AgentRuntimeEvent) => void | Promise<void>): Promise<RuntimeRunResult>;
-  complete(): Promise<void>;
-};
-
-const titleModel = { providerId: 'deepseek', modelId: 'deepseek-v4-flash' } as const;
+const titleModel = { providerId: 'deepseek', modelId: 'deepseek-flash' } as const;
 
 function fallbackTitle(message: string) {
   const trimmed = message.trim();
@@ -70,13 +68,13 @@ function boundedMessagePayload(message: unknown) {
 }
 
 type ChatServiceOptions = {
-  onSessionCleanupError?: (error: unknown, sessionId: string) => void;
   memory?: MemoryService;
   knowledgeBaseQueryer?: KnowledgeBaseQueryer;
 };
 
 export class ChatService {
   private readonly conversations;
+  private readonly runs;
   private readonly attachments;
   private readonly memory?: MemoryService;
 
@@ -84,6 +82,7 @@ export class ChatService {
     db: Database,
     private readonly options: ChatServiceOptions = {},
   ) {
+    this.runs = createAgentRunsDal(db);
     this.conversations = createConversationsDal(db);
     this.attachments = createAttachmentsDal(db);
     this.memory = options.memory;
@@ -94,17 +93,7 @@ export class ChatService {
   }
 
   async createConversation(userId: string, input: { title?: string }) {
-    const session = await createSession(userId);
-    try {
-      return await this.conversations.create(userId, {
-        title: input.title,
-        sessionId: session.descriptor.id,
-        sessionFilePath: session.descriptor.path,
-      });
-    } catch (error) {
-      await deleteSession(userId, session.descriptor.id).catch(() => undefined);
-      throw error;
-    }
+    return getSessionRepository().createConversation(userId, input.title);
   }
 
   getConversation(userId: string, conversationId: string) {
@@ -142,32 +131,42 @@ export class ChatService {
   }
 
   async deleteConversation(userId: string, conversationId: string) {
-    const conversation = await this.conversations.getById(userId, conversationId);
+    await this.conversations.getById(userId, conversationId);
     await closeRuntime(conversationId);
+    // The owner-scoped delete cascades to sessions, runs, events and spans.
     await this.conversations.delete(userId, conversationId);
-
-    // Postgres is the owner-visible source of truth. Failed transcript cleanup is
-    // recoverable and should not resurrect a conversation that was already deleted.
-    await deleteSession(userId, conversation.sessionId, conversation.sessionFilePath).catch((error) => {
-      this.options.onSessionCleanupError?.(error, conversation.sessionId);
-    });
   }
 
   async getMessages(userId: string, conversationId: string) {
     const conversation = await this.conversations.getById(userId, conversationId);
     const session = await openSession(userId, conversation.sessionId, conversation.sessionFilePath);
-    return session.getTranscript();
+    // Cap history at admission so replay cannot duplicate an in-progress message.
+    const { through, ...state } = await this.runs.historyBoundary(userId, conversationId, session.descriptor.id);
+    const messages = await getSessionRepository().transcript(userId, session.descriptor.id, through);
+    return { messages, ...state };
   }
 
-  async abortRun(userId: string, conversationId: string) {
+  events(run: RunKey, after: number) {
+    return this.runs.page(run, after);
+  }
+
+  recoverInterrupted() {
+    return this.runs.reap();
+  }
+
+  async abortRun(userId: string, conversationId: string, runId?: string) {
     await this.conversations.getById(userId, conversationId);
-    getActiveRuntime(conversationId)?.runtime.abort();
+    const cancelled = await this.runs.cancel(userId, conversationId, runId);
+    if (runId && !cancelled) throw new ApiError(409, 'Run has ended', 'STALE_RUN');
+    const local = getActiveRuntime(conversationId);
+    if (local && local.runId === cancelled) local.runtime.abort();
   }
 
-  async steerRun(userId: string, conversationId: string, message: string) {
+  async steerRun(userId: string, conversationId: string, message: string, runId?: string) {
     await this.conversations.getById(userId, conversationId);
     const runtime = getActiveRuntime(conversationId);
     if (!runtime) throw new ApiError(409, 'No active run', 'NO_ACTIVE_RUN');
+    if (runId && runtime.runId !== runId) throw new ApiError(409, 'Run has ended', 'STALE_RUN');
     runtime.runtime.steer(message);
   }
 
@@ -176,8 +175,12 @@ export class ChatService {
     conversationId: string,
     toolCallId: string,
     approved: boolean,
+    runId?: string,
   ) {
     await this.conversations.getById(userId, conversationId);
+    const active = await this.runs.active(userId, conversationId);
+    if (runId && active?.id !== runId) throw new ApiError(409, 'Run has ended', 'STALE_RUN');
+    if (active) return this.runs.decide(active, toolCallId, approved);
     const runtime = getActiveRuntime(conversationId);
     if (!runtime) throw new ApiError(409, 'No active run', 'NO_ACTIVE_RUN');
     await runtime.approvals.decide(
@@ -188,22 +191,31 @@ export class ChatService {
     );
   }
 
-  async createMessageRun(
-    userId: string,
-    conversationId: string,
-    input: ChatStreamInput,
-  ): Promise<ChatMessageRun> {
+  async submit(userId: string, conversationId: string, input: ChatStreamInput) {
     const conversation = await this.conversations.getById(userId, conversationId);
-    if (!conversation.title) {
-      const initialized = await this.conversations.initializeFallbackTitle(
-        userId,
-        conversationId,
-        fallbackTitle(input.message),
-      );
-      if (initialized) {
-        void this.generateAutoTitle(userId, conversationId, input.message).catch(() => undefined);
-      }
-    }
+    await openSession(userId, conversation.sessionId, conversation.sessionFilePath);
+    const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const { run, kind } = await submitRun({
+      admit: () => this.runs.admit(userId, conversationId, input.requestId, digest),
+      store: this.runs,
+      prepare: (key) => this.createMessageRun(key, input),
+      trace: traceRun,
+      errorRecord: (error, phase) => ({
+        type: 'error',
+        data: phase === 'setup'
+          ? { code: 'RUN_SETUP_FAILED', error: 'Unable to prepare the request', category: 'provider' }
+          : streamError(error, phase === 'provider' ? 'provider' : 'network'),
+      }),
+      onBackgroundError: () => console.warn('Chat execution lost its storage lease'),
+    });
+    if (kind === 'busy') throw new ApiError(409, 'Conversation is busy', 'RUN_ACTIVE');
+    if (kind === 'conflict') throw new ApiError(409, 'Request id was reused', 'REQUEST_CONFLICT');
+    return run;
+  }
+
+  private async createMessageRun(run: RunKey, input: ChatStreamInput): Promise<RunExecution> {
+    const { userId, conversationId } = run;
+    const conversation = await this.conversations.getById(userId, conversationId);
     const attachments = await this.attachments.listForConversation(
       userId,
       conversationId,
@@ -252,11 +264,8 @@ export class ChatService {
 
     return {
       abort: () => entry.runtime.abort(),
-      start: async (listener) => {
-        if (this.memory) {
-          const memoryPrompt = await this.memory.promptContext(userId).catch(() => '');
-          entry.runtime.setSystemPrompt(memoryPrompt ? `${entry.systemPrompt}\n\n${memoryPrompt}` : entry.systemPrompt);
-        }
+      close: () => closeRuntime(conversationId, entry.runtime),
+      beforeStart: async () => {
         await this.memory?.appendEvent(userId, {
           surface: 'chat',
           kind: 'message',
@@ -264,6 +273,14 @@ export class ChatService {
           sourceType: 'conversation',
           sourceId: conversationId,
         }).catch(() => undefined);
+      },
+      start: async (listener) => {
+        if (!conversation.title) {
+          const initialized = await this.conversations.initializeFallbackTitle(
+            userId, conversationId, fallbackTitle(input.message),
+          );
+          if (initialized) void this.generateAutoTitle(userId, conversationId, input.message).catch(() => undefined);
+        }
         const result = await entry.runtime.run(prompt, listener, images);
         if (result.status === 'completed') {
           await this.memory?.appendEvent(userId, {
@@ -276,9 +293,48 @@ export class ChatService {
         }
         return result;
       },
-      complete: async () => {
-        await this.conversations.update(userId, conversationId, {});
-      },
     };
   }
+}
+
+type StreamErrorCategory = 'provider' | 'tool' | 'mcp' | 'approval' | 'network';
+
+const runFailures = {
+  run_timeout: '本轮执行已超时，请检查已经完成的步骤',
+  max_turns: '本轮执行已达到步骤上限，请缩小任务范围',
+  repeated_tool_call: '工具多次重复调用，本轮已停止',
+  output_truncated: '回答达到输出长度上限，可以接着提问让老师继续',
+  model_rate_limit: '模型服务繁忙，请稍后再试',
+  model_auth: '模型凭据不可用，请检查模型设置',
+  model_timeout: '模型请求超时，请稍后再试',
+  model_unavailable: '模型服务暂时不可用',
+  model_error: '模型请求未完成',
+  context_overflow: '当前模型容纳不下这些内容，请减少材料或选择更大上下文的模型',
+};
+
+function streamError(error: unknown, fallback: StreamErrorCategory = 'network') {
+  if (typeof error === 'string' && Object.hasOwn(runFailures, error)) {
+    return {
+      code: error, error: runFailures[error as keyof typeof runFailures], category: 'provider',
+      retryable: ['model_rate_limit', 'model_timeout', 'model_unavailable', 'model_error'].includes(error),
+    };
+  }
+  const code = error instanceof Error && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined;
+  const category: StreamErrorCategory = code === 'mcp_error'
+    ? 'mcp'
+    : code === 'approval_required' || code === 'approval_rejected' || code === 'approval_timed_out'
+      ? 'approval'
+      : code === 'timed_out' || code === 'cancelled' || code === 'execution_failed' || code?.startsWith('read_')
+        ? 'tool'
+        : code === 'provider_error'
+          ? 'provider'
+          : fallback;
+  return {
+    error: category === 'provider' ? '模型请求未完成' : '当前请求未能完成',
+    code: code ?? `STREAM_${category.toUpperCase()}_ERROR`,
+    category,
+    retryable: category !== 'approval',
+  };
 }

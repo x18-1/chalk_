@@ -288,6 +288,11 @@ export class ModelCatalog {
       },
       { maxTokens: 8, maxRetries: 0, timeoutMs: 15_000 },
     );
+    // Pi can resolve a failed request with an assistant message. Its provider
+    // error may contain private request details, so keep this probe generic.
+    if (response.stopReason !== 'stop' && response.stopReason !== 'length') {
+      throw new Error('Provider connection failed');
+    }
     return {
       providerId: ref.providerId,
       modelId: ref.modelId,

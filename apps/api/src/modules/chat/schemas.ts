@@ -24,17 +24,20 @@ const modelSelectionSchema = z.object({
 });
 
 export const chatStreamSchema = z.object({
+  requestId: z.string().uuid().optional(),
   message: z.string().trim().min(1).max(20_000),
   model: modelSelectionSchema.optional(),
   attachmentIds: z.array(z.string().uuid()).max(4).default([]),
   knowledgeBaseId: z.string().uuid().optional(),
 });
 
-export const steerRunSchema = z.object({
+export const runControlSchema = z.object({ runId: z.string().uuid().optional() });
+
+export const steerRunSchema = runControlSchema.extend({
   message: z.string().trim().min(1).max(20_000),
 });
 
-export const toolDecisionSchema = z.object({
+export const toolDecisionSchema = runControlSchema.extend({
   toolCallId: z.string().min(1).max(200),
   approved: z.boolean(),
 });

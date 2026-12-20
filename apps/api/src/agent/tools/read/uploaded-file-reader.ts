@@ -1,4 +1,4 @@
-import { ToolExecutionError } from '@chalk/agent-runtime';
+import { ToolExecutionError } from '@chalk/agent-harness';
 
 import { createAttachmentsDal } from '../../../db/dal';
 import type { Database } from '../../../db/client';

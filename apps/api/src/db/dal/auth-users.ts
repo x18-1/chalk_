@@ -22,14 +22,14 @@ export type AdminUserSummary = {
 const totalCount = count().as('total_count');
 
 export function createAuthUsersDal(db: Database) {
-  async function requireAdmin(adminUserId: string) {
-    if (!adminUserId) throw new AuthRequiredError();
+  async function isAdmin(userId: string) {
+    if (!userId) throw new AuthRequiredError();
     const rows = await db
       .select({ id: authUsers.id })
       .from(authUsers)
-      .where(and(eq(authUsers.id, adminUserId), eq(authUsers.role, 'admin')))
+      .where(and(eq(authUsers.id, userId), eq(authUsers.role, 'admin')))
       .limit(1);
-    if (!rows[0]) throw new PermissionDeniedError();
+    return rows.length > 0;
   }
 
   function whereClause(filters: AdminUserListFilters) {
@@ -43,8 +43,9 @@ export function createAuthUsersDal(db: Database) {
   }
 
   return {
+    isAdmin,
     async listForAdmin(adminUserId: string, filters: AdminUserListFilters = {}) {
-      await requireAdmin(adminUserId);
+      if (!(await isAdmin(adminUserId))) throw new PermissionDeniedError();
       const limit = filters.limit ?? 50;
       const offset = filters.offset ?? 0;
       const where = whereClause(filters);

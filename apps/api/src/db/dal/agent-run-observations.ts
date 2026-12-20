@@ -1,10 +1,29 @@
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import type { StoredSpan, SpanAttributes } from '@earendil-works/pi-telemetry';
+import { currentRun, type RunKey } from '@chalk/agent-harness';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
-import type { AgentRunObservation } from '@chalk/agent-runtime';
+import type { AgentRunObservation } from '@chalk/agent-harness';
 
 import type { Database } from '../client';
 import { AuthRequiredError, OwnershipError, PermissionDeniedError } from '../errors';
-import { agentRunObservations, authUsers, conversations } from '../schema';
+import { agentRunObservations, agentSpans, authUsers, conversations } from '../schema';
+
+// Only low-risk metadata. In particular, upstream error messages, system
+// prompts, user text, and raw tool arguments never enter the diagnostic store.
+const allowed = new Set([
+  'modelId', 'modelProviderId', 'providerId', 'provider', 'model', 'api', 'thinkingLevel',
+  'promptId', 'promptRevision', 'toolName', 'tool', 'operation', 'source', 'status', 'durationMs',
+  'inputTokens', 'outputTokens', 'totalCost', 'finishReason', 'resultTruncated', 'turns', 'tokensBefore', 'tokensRetained',
+  'baseTokens', 'supplementBudget', 'providerCount', 'failedProviders', 'selectedCount', 'droppedCount', 'supplementTokens',
+  'messagesSummarized', 'usage.input', 'usage.output', 'usage.cache_read', 'usage.cache_write',
+  'stop', 'cost.total', 'waitDurationMs', 'approved', 'isError', 'errorCategory', 'toolCount',
+]);
+function sanitize(attributes: SpanAttributes) {
+  return Object.fromEntries(Object.entries(attributes).filter(([key, value]) =>
+    allowed.has(key) && (typeof value === 'boolean' || typeof value === 'number'
+      || (typeof value === 'string' && value.length <= 200))));
+}
 
 function requireUserId(userId: string) {
   if (!userId) throw new AuthRequiredError();
@@ -112,7 +131,7 @@ export function createAgentRunObservationsDal(db: Database) {
     return {
       conversationId: agentRunObservations.conversationId,
       title: conversations.title,
-      sessionId: agentRunObservations.sessionId,
+      sessionId: conversations.sessionId,
       runCount,
       completedRunCount,
       abortedRunCount,
@@ -126,6 +145,34 @@ export function createAgentRunObservationsDal(db: Database) {
   }
 
   return {
+    async saveTrace(run: RunKey, spans: readonly StoredSpan[]) {
+      if (!spans.length) return;
+      await requireOwnedConversation(run.userId, run.conversationId);
+      const ids = new Map(spans.map((span) => [span.id, randomUUID()]));
+      await db.transaction(async (tx) => {
+        for (let offset = 0; offset < spans.length; offset += 200) {
+          await tx.insert(agentSpans).values(spans.slice(offset, offset + 200).map((span) => ({
+            id: ids.get(span.id)!, parentId: span.parentId ? ids.get(span.parentId) : null,
+            traceId: run.id, userId: run.userId, conversationId: run.conversationId,
+            name: span.name, startedAt: new Date(span.startedMs), endedAt: new Date(span.endedMs),
+            status: span.status.status, attributes: sanitize(span.attributes),
+            events: span.events.map(({ name, timeMs }) => ({ name, timeMs })),
+          })));
+        }
+      });
+    },
+
+    async spansForAdmin(adminUserId: string, traceId?: string) {
+      await requireAdmin(adminUserId);
+      const query = db.select().from(agentSpans);
+      const rows = traceId
+        ? await query.where(eq(agentSpans.traceId, traceId)).orderBy(asc(agentSpans.startedAt))
+        : await query.orderBy(desc(agentSpans.startedAt)).limit(100);
+      return rows.map(({ id, traceId, parentId, name, startedAt, endedAt, status, attributes, events }) => ({
+        id, traceId, parentId, name, startedMs: startedAt.getTime(), endedMs: endedAt.getTime(), status, attributes, events,
+      }));
+    },
+
     async record(userId: string, input: {
       conversationId: string;
       sessionId: string;
@@ -139,6 +186,7 @@ export function createAgentRunObservationsDal(db: Database) {
         .insert(agentRunObservations)
         .values({
           userId,
+          traceId: currentRun()?.id,
           conversationId: input.conversationId,
           sessionId: input.sessionId,
           modelProviderId: input.modelProviderId,
@@ -180,7 +228,7 @@ export function createAgentRunObservationsDal(db: Database) {
         .select(adminSummarySelection())
         .from(agentRunObservations)
         .innerJoin(conversations, eq(agentRunObservations.conversationId, conversations.id))
-        .groupBy(agentRunObservations.conversationId, conversations.title, agentRunObservations.sessionId)
+        .groupBy(agentRunObservations.conversationId, conversations.title, conversations.sessionId)
         .orderBy(desc(sql`max(${agentRunObservations.startedAt})`))
         .limit(limit)
         .offset(offset);
@@ -194,7 +242,7 @@ export function createAgentRunObservationsDal(db: Database) {
         .from(agentRunObservations)
         .innerJoin(conversations, eq(agentRunObservations.conversationId, conversations.id))
         .where(eq(agentRunObservations.conversationId, conversationId))
-        .groupBy(agentRunObservations.conversationId, conversations.title, agentRunObservations.sessionId)
+        .groupBy(agentRunObservations.conversationId, conversations.title, conversations.sessionId)
         .limit(1);
       return (await hydrateAdminSummaries(summaries))[0] ?? null;
     },
@@ -208,6 +256,7 @@ export function createAgentRunObservationsDal(db: Database) {
       return db
         .select({
           id: agentRunObservations.id,
+          traceId: agentRunObservations.traceId,
           conversationId: agentRunObservations.conversationId,
           sessionId: agentRunObservations.sessionId,
           modelProviderId: agentRunObservations.modelProviderId,

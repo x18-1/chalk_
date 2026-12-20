@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox';
 
-import { type RuntimeTool, type RuntimeToolContext } from '@chalk/agent-runtime';
+import { type RuntimeTool, type RuntimeToolContext } from '@chalk/agent-harness';
 
 import {
   createReadResourceTool,

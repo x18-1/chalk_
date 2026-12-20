@@ -1,6 +1,9 @@
-import { PassThrough } from 'node:stream';
+import { Readable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
+import { z } from 'zod';
+import type { RunKey } from '@chalk/agent-harness';
 
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import type { AuthModule } from '../../auth/auth-module';
 import type { ChatService } from './services/chat.service';
@@ -10,37 +13,10 @@ import {
   conversationParamsSchema,
   createConversationSchema,
   renameConversationSchema,
+  runControlSchema,
   steerRunSchema,
   toolDecisionSchema,
 } from './schemas';
-
-function sse(type: string, data: unknown) {
-  return `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
-}
-
-type StreamErrorCategory = 'provider' | 'tool' | 'mcp' | 'approval' | 'network';
-
-function streamError(error: unknown, fallback: StreamErrorCategory = 'network') {
-  const message = error instanceof Error ? error.message : String(error);
-  const code = error instanceof Error && 'code' in error && typeof error.code === 'string'
-    ? error.code
-    : undefined;
-  const category: StreamErrorCategory = code === 'mcp_error'
-    ? 'mcp'
-    : code === 'approval_required' || code === 'approval_rejected' || code === 'approval_timed_out'
-      ? 'approval'
-      : code === 'timed_out' || code === 'cancelled' || code === 'execution_failed' || code?.startsWith('read_')
-        ? 'tool'
-        : code === 'provider_error'
-          ? 'provider'
-          : fallback;
-  return {
-    error: message,
-    code: code ?? `STREAM_${category.toUpperCase()}_ERROR`,
-    category,
-    retryable: category !== 'approval',
-  };
-}
 
 export function registerChatRoutes(
   app: FastifyInstance,
@@ -87,13 +63,13 @@ export function registerChatRoutes(
   app.get('/chat/:id/messages', async (request) => {
     const user = await auth.requireUser(request);
     const { id } = conversationParamsSchema.parse(request.params);
-    return { messages: await chat.getMessages(user.id, id) };
+    return chat.getMessages(user.id, id);
   });
 
   app.post('/chat/:id/abort', async (request) => {
     const user = await auth.requireUser(request);
     const { id } = conversationParamsSchema.parse(request.params);
-    await chat.abortRun(user.id, id);
+    await chat.abortRun(user.id, id, runControlSchema.parse(request.body ?? {}).runId);
     return { ok: true };
   });
 
@@ -101,7 +77,7 @@ export function registerChatRoutes(
     const user = await auth.requireUser(request);
     const { id } = conversationParamsSchema.parse(request.params);
     const input = steerRunSchema.parse(request.body);
-    await chat.steerRun(user.id, id, input.message);
+    await chat.steerRun(user.id, id, input.message, input.runId);
     return { ok: true };
   });
 
@@ -109,54 +85,58 @@ export function registerChatRoutes(
     const user = await auth.requireUser(request);
     const { id } = conversationParamsSchema.parse(request.params);
     const input = toolDecisionSchema.parse(request.body);
-    await chat.decideTool(user.id, id, input.toolCallId, input.approved);
+    await chat.decideTool(user.id, id, input.toolCallId, input.approved, input.runId);
     return { ok: true };
   });
 
   app.post('/chat/:id/stream', async (request, reply) => {
     const user = await auth.requireUser(request);
     const { id } = conversationParamsSchema.parse(request.params);
-    const run = await chat.createMessageRun(user.id, id, chatStreamSchema.parse(request.body));
-
-    const stream = new PassThrough();
-    reply.headers({
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    reply.send(stream);
-
-    let closed = false;
-    const send = (type: string, data: unknown) => {
-      if (!closed && !stream.destroyed) stream.write(sse(type, data));
-    };
-    const abort = () => {
-      if (!closed) run.abort();
-    };
-    request.raw.once('aborted', abort);
-    stream.once('close', abort);
-
-    void run.start((event) => send(event.type, event))
-      .then(async (result) => {
-        if (!closed) {
-          await run.complete();
-          if (result.status === 'failed') {
-            send('error', streamError(result.error ?? 'Provider failed to complete the response', 'provider'));
-          } else {
-            send('result', result);
-          }
-        }
-      })
-      .catch((error: unknown) => {
-        send('error', streamError(error));
-      })
-      .finally(() => {
-        closed = true;
-        request.raw.removeListener('aborted', abort);
-        stream.removeListener('close', abort);
-        if (!stream.destroyed) stream.end();
-      });
-    return reply;
+    const run = await chat.submit(user.id, id, chatStreamSchema.parse(request.body));
+    return subscribe(reply, run, 0);
   });
+
+  app.get('/chat/:id/runs/:runId/events', async (request, reply) => {
+    const user = await auth.requireUser(request);
+    const { id, runId } = conversationParamsSchema.extend({ runId: z.string().uuid() }).parse(request.params);
+    const after = z.coerce.number().int().min(0).max(2147483647).default(0).parse(request.headers['last-event-id']);
+    return subscribe(reply, { id: runId, conversationId: id, userId: user.id }, after);
+  });
+
+  async function subscribe(reply: FastifyReply, key: RunKey, after: number) {
+    const initial = await chat.events(key, after);
+    async function* stream() {
+      let page = initial;
+      let cursor = after;
+      let lastWrite = Date.now();
+      while (!reply.raw.destroyed) {
+        for (const event of page.rows) {
+          yield Buffer.from(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event.data)}\n\n`);
+          cursor = event.seq;
+          lastWrite = Date.now();
+          if (event.type === 'error' || event.type === 'result') return;
+        }
+        if (page.run.finishedAt && cursor >= page.run.eventSeq) return;
+        if (Date.now() - lastWrite > 15000) {
+          yield Buffer.from(': heartbeat\n\n');
+          lastWrite = Date.now();
+        }
+        if (page.rows.length < 128) await delay(100);
+        if (reply.raw.destroyed) return;
+        page = await chat.events(key, cursor);
+      }
+    }
+    // Cancelling this readable only detaches this viewer.
+    return reply.headers({
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store, no-transform',
+      'X-Accel-Buffering': 'no',
+    }).send(Readable.from(stream()));
+  }
+
+  const recover = () => chat.recoverInterrupted().catch(() => app.log.warn('Chat recovery failed'));
+  app.addHook('onReady', async () => { await recover(); });
+  const timer = setInterval(recover, 15000);
+  timer.unref();
+  app.addHook('onClose', async () => clearInterval(timer));
 }

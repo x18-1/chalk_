@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { isPrivateNetworkAddress } from '@chalk/agent-runtime';
+import { isPrivateNetworkAddress } from '@chalk/agent-harness';
 import { envSchema, httpUrlSchema } from '../../http/validation';
 
 export const mcpServerParamsSchema = z.object({ id: z.string().uuid() });
@@ -20,7 +20,7 @@ const mcpHttpUrlSchema = httpUrlSchema.superRefine((value, context) => {
 
 export const mcpServerSchema = z.object({
   name: z.string().trim().min(1).max(100),
-  transport: z.enum(['stdio', 'sse', 'http']),
+  transport: z.enum(['stdio', 'http']),
   command: z.string().trim().min(1).max(500).optional(),
   args: z.array(z.string().max(500)).max(100).optional(),
   url: mcpHttpUrlSchema.optional(),
@@ -46,7 +46,7 @@ export const mcpServerSchema = z.object({
 
 export const mcpServerUpdateSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
-  transport: z.enum(['stdio', 'sse', 'http']).optional(),
+  transport: z.enum(['stdio', 'http']).optional(),
   command: z.string().trim().min(1).max(500).nullable().optional(),
   args: z.array(z.string().max(500)).max(100).optional(),
   url: mcpHttpUrlSchema.nullable().optional(),

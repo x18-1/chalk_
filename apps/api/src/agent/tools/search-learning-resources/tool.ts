@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox';
 
-import type { RuntimeTool } from '@chalk/agent-runtime';
+import type { RuntimeTool } from '@chalk/agent-harness';
 
 import { SEARCH_LEARNING_RESOURCES_PROMPT } from './prompts';
 

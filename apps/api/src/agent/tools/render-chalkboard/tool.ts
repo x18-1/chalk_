@@ -1,7 +1,7 @@
 import { Type, type Static } from 'typebox';
 import { SceneContentSchema, type SceneType } from '@chalk/chalkboard';
 
-import { ToolExecutionError, type RuntimeTool } from '@chalk/agent-runtime';
+import { ToolExecutionError, type RuntimeTool } from '@chalk/agent-harness';
 import { RENDER_CHALKBOARD_PROMPT } from './prompts';
 
 export { RENDER_CHALKBOARD_PROMPT } from './prompts';

@@ -23,6 +23,12 @@ describe('MCP owner-scoped auth configuration', () => {
     })).toThrow();
   });
 
+  it('retires the legacy SSE transport on create and update', () => {
+    const server = { name: 'old', transport: 'sse', url: 'https://example.com/sse' };
+    expect(mcpServerSchema.safeParse(server).success).toBe(false);
+    expect(mcpServerUpdateSchema.safeParse(server).success).toBe(false);
+  });
+
   it('requires HTTPS for remote MCP servers', () => {
     expect(() => mcpServerSchema.parse({
       name: 'insecure',

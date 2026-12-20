@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox';
-import type { RuntimeTool } from '@chalk/agent-runtime';
+import type { RuntimeTool } from '@chalk/agent-harness';
 import type { MemoryService } from '../../modules/memory/services/memory.service';
 
 export const WRITE_MEMORY_PROMPT =

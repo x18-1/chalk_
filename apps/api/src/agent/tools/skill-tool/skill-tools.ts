@@ -1,8 +1,8 @@
-import { type RuntimeTool, type SkillRegistry } from '@chalk/agent-runtime';
+import { type RuntimeTool } from '@chalk/agent-harness';
 import { createReadSkillTool } from './tool';
 
 export function createSkillTools(
-  registry: SkillRegistry,
+  registry: Parameters<typeof createReadSkillTool>[0],
   enabledSkillNames: ReadonlySet<string>,
 ): RuntimeTool[] {
   return [createReadSkillTool(registry, enabledSkillNames)];

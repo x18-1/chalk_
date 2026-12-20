@@ -1,7 +1,7 @@
 import {
   type McpManager,
   type RuntimeTool,
-} from '@chalk/agent-runtime';
+} from '@chalk/agent-harness';
 import type { ResourceReader } from '../read/read-resource';
 import { createReadMcpResourceTool } from './read-resource/tool';
 

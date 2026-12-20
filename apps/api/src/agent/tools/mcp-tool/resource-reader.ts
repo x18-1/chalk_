@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import {
   McpManager,
   ToolExecutionError,
-} from '@chalk/agent-runtime';
+} from '@chalk/agent-harness';
 
 import type {
   ResourceReadAdapter,

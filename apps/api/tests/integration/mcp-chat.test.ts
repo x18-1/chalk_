@@ -6,19 +6,21 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildApi } from '../../src/app';
 import { loadConfig } from '../../src/config';
+import { createMcpServersDal } from '../../src/db/dal';
 import { closeDb, getDb } from '../../src/db/client';
-import { authUsers, conversations } from '../../src/db/schema';
+import { createAgentRunObservationsDal } from '../../src/db/dal/agent-run-observations';
+import { agentRuns, agentToolCalls, authUsers, conversations } from '../../src/db/schema';
 import { closeRuntime, deleteSession } from '../../src/agent/runtime-manager';
 
 const email = `mcp-api-${randomBytes(6).toString('hex')}@chalk.local`;
 const password = `test-${randomBytes(12).toString('hex')}`;
 const fixtureServerPath = resolve(
-  fileURLToPath(new URL('../../../../packages/agent-runtime/tests/fixtures/mcp-server.mjs', import.meta.url)),
+  fileURLToPath(new URL('../../../../packages/agent-harness/tests/fixtures/mcp-server.mjs', import.meta.url)),
 );
 
 let sessionRoot: string;
@@ -149,7 +151,7 @@ async function consumeSse(
   const decoder = new TextDecoder();
   let buffer = '';
   const consume = (chunk: string) => {
-    const match = chunk.match(/^event: ([^\n]+)\ndata: ([\s\S]+)$/);
+    const match = chunk.match(/^(?:id: \d+\n)?event: ([^\n]+)\ndata: ([\s\S]+)$/);
     if (!match) return;
     const type = match[1]!;
     const data = JSON.parse(match[2]!) as Record<string, unknown>;
@@ -277,6 +279,34 @@ describe('MCP through the API composition root', () => {
     await rm(exitDirectory, { recursive: true, force: true });
   });
 
+  it('keeps retired SSE rows disabled until an admin migrates or deletes them', async () => {
+    const legacy = await createMcpServersDal(getDb()).create(userId, {
+      name: 'old-endpoint',
+      transport: 'sse',
+      url: 'https://example.test/sse',
+      enabled: true,
+    });
+    const url = `/mcp/${legacy.id}`;
+    const headers = { cookie };
+    const current = await app.inject({ method: 'GET', url, headers });
+    expect(current.statusCode).toBe(200);
+    expect(current.json().server).toMatchObject({ transport: 'sse', enabled: false });
+    const tools = await app.inject({ method: 'GET', url: '/tools', headers });
+    expect(tools.statusCode).toBe(200);
+    expect(JSON.stringify(tools.json().tools)).not.toContain('old-endpoint');
+    const test = await app.inject({ method: 'POST', url: `${url}/test`, headers });
+    expect(test.statusCode).toBe(409);
+    const enable = await app.inject({ method: 'PATCH', url, headers, payload: { enabled: true } });
+    expect(enable.statusCode).toBe(409);
+    const migrated = await app.inject({
+      method: 'PATCH', url, headers,
+      payload: { transport: 'http', url: 'https://example.test/mcp', enabled: false },
+    });
+    expect(migrated.statusCode).toBe(200);
+    expect(migrated.json().server).toMatchObject({ transport: 'http', enabled: false });
+    expect((await app.inject({ method: 'DELETE', url, headers })).statusCode).toBe(200);
+  });
+
   it('discovers a stdio MCP server, invokes its proxy tool in chat, and cleans up the child', async () => {
     const created = await app.inject({
       method: 'POST',
@@ -361,6 +391,24 @@ describe('MCP through the API composition root', () => {
       }),
       expect.objectContaining({ type: 'result' }),
     ]));
+
+    const calls = await getDb().select({
+      runId: agentToolCalls.runId,
+      toolCallId: agentToolCalls.toolCallId,
+      status: agentToolCalls.status,
+    }).from(agentToolCalls)
+      .innerJoin(agentRuns, eq(agentToolCalls.runId, agentRuns.id))
+      .where(and(eq(agentRuns.userId, userId), eq(agentRuns.conversationId, conversationId)));
+    expect(calls).toEqual([expect.objectContaining({ toolCallId: 'mcp-proxy-call', status: 'completed' })]);
+    const spans = await createAgentRunObservationsDal(getDb()).spansForAdmin(userId, calls[0]!.runId);
+    const toolSpan = spans.find((span) => span.name === 'chalk.agent.tool_call');
+    expect(toolSpan).toBeDefined();
+    expect(spans).toContainEqual(expect.objectContaining({
+      parentId: toolSpan!.id,
+      name: 'chalk.agent.mcp_call',
+      attributes: expect.objectContaining({ operation: 'call', status: 'completed' }),
+    }));
+    expect(JSON.stringify(spans)).not.toContain('8 + 13 = 21');
 
     const history = await app.inject({
       method: 'GET',

@@ -1,4 +1,4 @@
-import { McpManager, type McpServerConfig } from '@chalk/agent-runtime';
+import { McpManager, type McpServerConfig } from '@chalk/agent-harness';
 
 import { closeUserRuntimes } from '../../../agent/runtime-manager';
 import type { Database } from '../../../db/client';
@@ -29,7 +29,7 @@ function publicServer(row: McpServerRow) {
     command: row.command,
     args: row.args,
     url: row.url,
-    enabled: row.enabled,
+    enabled: row.enabled && (row.transport === 'http' || row.transport === 'stdio'),
     configuredEnv: Boolean(row.envEnc),
     configuredBearer: Boolean(row.headersEnc),
     createdAt: row.createdAt,
@@ -37,11 +37,18 @@ function publicServer(row: McpServerRow) {
   };
 }
 
+function assertTransport(transport: string): asserts transport is McpServerConfig['transport'] {
+  if (transport !== 'http' && transport !== 'stdio') {
+    throw new ApiError(409, 'This MCP transport is retired. Configure a Streamable HTTP endpoint.', 'MCP_TRANSPORT_RETIRED');
+  }
+}
+
 function runtimeConfig(row: McpServerRow): McpServerConfig {
+  assertTransport(row.transport);
   return {
     id: row.id,
     name: row.name,
-    transport: row.transport as McpServerConfig['transport'],
+    transport: row.transport,
     ...(row.command ? { command: row.command } : {}),
     ...(Array.isArray(row.args)
       ? { args: row.args.filter((arg): arg is string => typeof arg === 'string') }
@@ -99,6 +106,7 @@ export class McpServerService {
   ) {
     const existing = await this.servers.getById(userId, serverId);
     const effectiveTransport = input.transport ?? existing.transport;
+    assertTransport(effectiveTransport);
     const effectiveCommand = input.command === undefined
       ? existing.command
       : input.command;
@@ -130,14 +138,15 @@ export class McpServerService {
 
   async testConnection(userId: string, serverId: string) {
     const row = await this.servers.getById(userId, serverId);
+    const config = runtimeConfig(row);
     const manager = new McpManager();
     try {
-      const tools = await manager.connect(runtimeConfig(row));
+      const tools = await manager.connect(config);
       return { status: manager.statuses()[0], tools };
-    } catch (error) {
+    } catch {
       throw new ApiError(
         502,
-        error instanceof Error ? error.message : 'MCP server failed to connect',
+        'MCP server failed to connect',
         'MCP_CONNECT_FAILED',
       );
     } finally {

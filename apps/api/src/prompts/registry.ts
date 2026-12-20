@@ -1,6 +1,8 @@
 export const PROMPT_IDS = {
   CHAT_MAIN: 'chat-main',
+  CHAT_COMPACTION: 'chat-compaction',
   CHAT_SUBAGENT: 'chat-subagent',
+  CHAT_SKILLED_SUBAGENT: 'chat-skilled-subagent',
   CONVERSATION_TITLE: 'conversation-title',
   MEMORY_CONSOLIDATION: 'memory-consolidation',
   CLASSROOM_OUTLINE: 'classroom-outline',
@@ -25,7 +27,9 @@ export type PromptVariables = {
   [PROMPT_IDS.CHAT_MAIN]: {
     skillsPrompt: string;
   };
+  [PROMPT_IDS.CHAT_COMPACTION]: Record<string, never>;
   [PROMPT_IDS.CHAT_SUBAGENT]: Record<string, never>;
+  [PROMPT_IDS.CHAT_SKILLED_SUBAGENT]: Record<string, never>;
   [PROMPT_IDS.CONVERSATION_TITLE]: Record<string, never>;
   [PROMPT_IDS.MEMORY_CONSOLIDATION]: Record<string, never>;
   [PROMPT_IDS.CLASSROOM_OUTLINE]: {
@@ -194,6 +198,16 @@ export const promptRegistry = {
   [PROMPT_IDS.CHAT_MAIN]: {
     id: PROMPT_IDS.CHAT_MAIN,
     variables: ['skillsPrompt'],
+    user: false,
+  },
+  [PROMPT_IDS.CHAT_COMPACTION]: {
+    id: PROMPT_IDS.CHAT_COMPACTION,
+    variables: [],
+    user: false,
+  },
+  [PROMPT_IDS.CHAT_SKILLED_SUBAGENT]: {
+    id: PROMPT_IDS.CHAT_SKILLED_SUBAGENT,
+    variables: [],
     user: false,
   },
   [PROMPT_IDS.CHAT_SUBAGENT]: {

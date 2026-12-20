@@ -1,6 +1,6 @@
-import { eq, and, desc, isNull } from 'drizzle-orm';
+import { eq, and, desc, getTableColumns, isNull } from 'drizzle-orm';
 import type { Database } from '../client';
-import { conversations } from '../schema/index';
+import { agentRuns, conversations } from '../schema/index';
 import { AuthRequiredError, OwnershipError } from '../errors';
 
 export function createConversationsDal(db: Database) {
@@ -9,8 +9,14 @@ export function createConversationsDal(db: Database) {
       if (!userId) throw new AuthRequiredError();
 
       return db
-        .select()
+        .select({ ...getTableColumns(conversations), activeRunId: agentRuns.id })
         .from(conversations)
+        // The partial unique index permits at most one unfinished run per conversation.
+        .leftJoin(agentRuns, and(
+          eq(agentRuns.userId, conversations.userId),
+          eq(agentRuns.conversationId, conversations.id),
+          isNull(agentRuns.finishedAt),
+        ))
         .where(eq(conversations.userId, userId))
         .orderBy(desc(conversations.updatedAt))
         .limit(limit)

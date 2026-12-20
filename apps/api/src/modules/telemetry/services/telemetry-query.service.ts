@@ -1,4 +1,3 @@
-import { listRuntimeSpans } from '../../../agent/telemetry';
 import type { Database } from '../../../db/client';
 import { createAgentRunObservationsDal } from '../../../db/dal';
 
@@ -9,8 +8,8 @@ export class TelemetryQueryService {
     this.observations = createAgentRunObservationsDal(db);
   }
 
-  listRecentSpans(adminUserId: string) {
-    return { spans: listRuntimeSpans(adminUserId).slice(-100) };
+  async listRecentSpans(adminUserId: string, traceId?: string) {
+    return { spans: await this.observations.spansForAdmin(adminUserId, traceId) };
   }
 
   async listConversations(adminUserId: string, limit: number, offset: number) {

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 
 import type { AuthModule } from '../../auth/auth-module';
@@ -13,6 +14,12 @@ export function registerTelemetryRoutes(
   auth: AuthModule,
   telemetry: TelemetryQueryService,
 ) {
+  app.get('/telemetry/traces/:traceId', async (request) => {
+    const user = await auth.requireAdmin(request);
+    const { traceId } = z.object({ traceId: z.string().uuid() }).parse(request.params);
+    return telemetry.listRecentSpans(user.id, traceId);
+  });
+
   app.get('/telemetry/spans', async (request) => {
     const user = await auth.requireAdmin(request);
     return telemetry.listRecentSpans(user.id);

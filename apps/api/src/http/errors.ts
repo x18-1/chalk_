@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
-import { SessionNotFoundError } from '@chalk/agent-runtime';
+import { SessionNotFoundError } from '@chalk/agent-harness';
 
 import {
   AuthRequiredError,

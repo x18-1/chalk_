@@ -151,9 +151,6 @@ export async function buildApi(options: BuildApiOptions = {}): Promise<FastifyIn
   registerChatRoutes(app, auth, new ChatService(db, {
     memory,
     knowledgeBaseQueryer: knowledgeBases,
-    onSessionCleanupError(error, sessionId) {
-      app.log.warn({ err: error, sessionId }, 'Unable to delete JSONL session');
-    },
   }));
   registerConfigurationRoutes(
     app,

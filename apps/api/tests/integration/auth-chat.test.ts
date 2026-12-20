@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -17,7 +17,12 @@ import {
   createSubagentRunsDal,
 } from '../../src/db/dal';
 import { OwnershipError } from '../../src/db/errors';
-import { authUsers, conversations } from '../../src/db/schema';
+import { createReadSkillTool, withRun } from '@chalk/agent-harness';
+import { runtimeSkills } from '../../src/agent/user-tools';
+import { createUserSkillsDal } from '../../src/db/dal/user-skills';
+import { createAgentSettingsDal } from '../../src/db/dal/agent-settings';
+import { createAgentRunsDal } from '../../src/db/dal/agent-runs';
+import { agentRuns, agentToolCalls, authUsers, conversations, memoryEntries } from '../../src/db/schema';
 import {
   closeRuntime,
   createSession,
@@ -36,6 +41,8 @@ let apiBaseUrl: string;
 let providerBaseUrl: string;
 let providerServer: Server;
 let fixtureProviderId: string;
+const delegatedSkill = 'reading-' + randomUUID().slice(0, 8);
+const privateSkill = 'writing-' + randomUUID().slice(0, 8);
 const providerRequests: Array<Record<string, unknown>> = [];
 const mediaEnvironment: NodeJS.ProcessEnv = {};
 let notifyHangingRuntimeStarted: (() => void) | undefined;
@@ -115,6 +122,26 @@ function createFixtureProviderServer() {
       return;
     }
 
+    if (!hasToolResult && (userText.includes('委派阅读练习') || userText.includes('独立阅读练习'))) {
+      const child = userText.includes('独立阅读练习');
+      const delegate = userText.includes('允许使用阅读指南');
+      if (!child || userText.includes(delegatedSkill)) {
+        const action = child
+          ? { name: 'read_skill', arguments: JSON.stringify({ name: delegatedSkill }) }
+          : { name: 'run_subagent', arguments: JSON.stringify(delegate
+            ? { task: '独立阅读练习 ' + delegatedSkill, skills: [delegatedSkill] }
+            : { task: '独立阅读练习' }) };
+        streamFixtureResponse(response, [
+          { id, model: 'fixture-model', choices: [{ index: 0, finish_reason: null, delta: {
+            role: 'assistant',
+            tool_calls: [{ index: 0, id: 'skill-call-' + id, type: 'function', function: action }],
+          } }] },
+          { id, model: 'fixture-model', choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
+        ]);
+        return;
+      }
+    }
+
     if (userText.includes('审批链路') && !hasToolResult) {
       streamFixtureResponse(response, [
         {
@@ -187,7 +214,7 @@ async function consumeSse(
   const decoder = new TextDecoder();
   let buffer = '';
   const consume = (chunk: string) => {
-    const match = chunk.match(/^event: ([^\n]+)\ndata: ([\s\S]+)$/);
+    const match = chunk.match(/^(?:id: \d+\n)?event: ([^\n]+)\ndata: ([\s\S]+)$/);
     if (!match) return;
     const event = { type: match[1]!, data: JSON.parse(match[2]!) as Record<string, unknown> };
     events.push(event);
@@ -947,6 +974,206 @@ describe('API auth and chat interface', () => {
     expect(renamed.json().conversation.title).toBe('审批后的学习会话');
   });
 
+  it('reads only the owner’s current skill revision on demand and refuses stale grants', async () => {
+    const dal = createUserSkillsDal(getDb());
+    const admin = await app.inject({ method: 'POST', url: '/auth/login', payload: developmentAdmin });
+    const peerId = admin.json().user.id as string;
+    const input = {
+      name: 'revision-' + randomUUID().slice(0, 8), description: 'Close reading', content: 'OWNER_BODY',
+      references: { 'references/sample.md': 'OWNER_REFERENCE' }, version: '1', contentHash: 'first',
+    };
+    const owned = await dal.create(userId, input);
+    const peer = await dal.create(peerId, { ...input, content: 'PEER_BODY', references: {} });
+    try {
+      const metadata = (await dal.catalog(userId)).find((item) => item.id === owned.id);
+      expect(metadata).toMatchObject({ name: owned.name, description: owned.description });
+      expect(metadata).not.toHaveProperty('content');
+      expect(metadata).not.toHaveProperty('references');
+      await expect(dal.get(peerId, owned.id)).rejects.toBeInstanceOf(OwnershipError);
+      const snapshot = await runtimeSkills(userId);
+      expect(snapshot.manifest).toContain(input.name);
+      expect(snapshot.manifest).not.toMatch(/OWNER_BODY|OWNER_REFERENCE|PEER_BODY/);
+      const tool = createReadSkillTool(snapshot.resolveSkill, snapshot.enabled);
+      const context = { ownerId: userId, sessionId: randomUUID() };
+      const read = (reference?: string) => tool.execute({ name: input.name, reference }, context);
+      const body = JSON.stringify(await read());
+      expect(body).toContain('OWNER_BODY');
+      expect(body).not.toMatch(/PEER_BODY|OWNER_REFERENCE/);
+      expect(JSON.stringify(await read('references/sample.md'))).toContain('OWNER_REFERENCE');
+
+      await dal.update(userId, owned.id, { content: 'UPDATED_BODY', contentHash: 'second' });
+      await expect(read()).rejects.toMatchObject({ code: 'skill_disabled' });
+      await expect(read('references/sample.md')).rejects.toMatchObject({ code: 'skill_disabled' });
+      const fresh = await runtimeSkills(userId);
+      const refreshed = createReadSkillTool(fresh.resolveSkill, fresh.enabled);
+      expect(JSON.stringify(await refreshed.execute({ name: input.name }, context))).toContain('UPDATED_BODY');
+      await dal.update(userId, owned.id, { enabled: false });
+      await expect(refreshed.execute({ name: input.name }, context)).rejects.toMatchObject({ code: 'skill_disabled' });
+      expect((await runtimeSkills(userId)).manifest).not.toContain(input.name);
+    } finally {
+      await dal.delete(userId, owned.id);
+      await dal.delete(peerId, peer.id);
+    }
+  });
+
+  it('gives an approved child only its explicitly delegated skill and no parent tools', async () => {
+    const dal = createUserSkillsDal(getDb());
+    const makeSkill = (name: string, content: string) => dal.create(userId, {
+      name, content, description: 'Language exercise', version: '1', contentHash: name,
+    });
+    const reading = await makeSkill(delegatedSkill, 'DELEGATED_BODY');
+    const writing = await makeSkill(privateSkill, 'PARENT_ONLY_BODY');
+    const toggle = (enabled: boolean) => app.inject({
+      method: 'PATCH', url: '/tools', headers: { cookie },
+      payload: { toolName: 'run_subagent', enabled, approval: 'default' },
+    });
+    try {
+      expect((await toggle(true)).statusCode).toBe(200);
+      for (const delegate of [false, true]) {
+        const created = await app.inject({ method: 'POST', url: '/chat', headers: { cookie }, payload: { title: '阅读练习' } });
+        const id = created.json().conversation.id as string;
+        const start = providerRequests.length;
+        const approvals: Array<Promise<Response>> = [];
+        let runId: unknown;
+        const events = await streamConversation(id, delegate ? '委派阅读练习，允许使用阅读指南' : '委派阅读练习', (type, data) => {
+          if (type === 'run_started') runId = data.runId;
+          if (type === 'tool_pending') approvals.push(fetch(apiBaseUrl + '/chat/' + id + '/approve', {
+            method: 'POST', headers: { cookie, 'content-type': 'application/json' },
+            body: JSON.stringify({ runId, toolCallId: data.toolCallId, approved: true }),
+          }));
+        });
+        expect(approvals).toHaveLength(1);
+        expect((await approvals[0]!).status).toBe(200);
+        expect(events).toContainEqual(expect.objectContaining({
+          type: 'tool_finished', data: expect.objectContaining({ toolName: 'run_subagent', isError: false }),
+        }));
+        const calls = providerRequests.slice(start);
+        expect(calls).toHaveLength(delegate ? 4 : 3);
+        const toolNames = (request: Record<string, unknown>) =>
+          ((request.tools ?? []) as Array<{ function: { name: string } }>).map((tool) => tool.function.name);
+        expect(toolNames(calls[0]!)).toEqual(expect.arrayContaining(['run_subagent', 'read_skill']));
+        expect(JSON.stringify(calls[0])).toContain(privateSkill);
+        expect(JSON.stringify(calls[0])).not.toMatch(/DELEGATED_BODY|PARENT_ONLY_BODY/);
+        expect(toolNames(calls[1]!)).toEqual(delegate ? ['read_skill'] : []);
+        expect(JSON.stringify(calls[1])).not.toContain(privateSkill);
+        expect(JSON.stringify(calls[1])).not.toMatch(/DELEGATED_BODY|PARENT_ONLY_BODY/);
+        if (delegate) {
+          expect(JSON.stringify(calls[2])).toContain('DELEGATED_BODY');
+          expect(JSON.stringify(calls[2])).not.toContain('PARENT_ONLY_BODY');
+        }
+        expect(JSON.stringify(calls.at(-1))).not.toMatch(/DELEGATED_BODY|PARENT_ONLY_BODY/);
+      }
+    } finally {
+      await toggle(false);
+      await dal.delete(userId, reading.id);
+      await dal.delete(userId, writing.id);
+    }
+  });
+
+  it('detaches the browser, approves on another device and resumes with one tool execution', async () => {
+    const created = await app.inject({ method: 'POST', url: '/chat', headers: { cookie }, payload: { title: '复习' } });
+    const { id, sessionBackend, sessionFilePath } = created.json().conversation;
+    expect(sessionBackend).toBe('postgres');
+    expect(sessionFilePath).toBeNull();
+    const path = `/chat/${id}`;
+    const payload = {
+      message: '断线审批链路', requestId: randomUUID(),
+      model: { providerId: fixtureProviderId, modelId: 'fixture-model', thinkingLevel: 'off' },
+    };
+    const start = providerRequests.length;
+    const response = await fetch(apiBaseUrl + path + '/stream', {
+      method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    expect(response.status).toBe(200);
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let received = '';
+    while (!received.includes('event: tool_pending\n')) {
+      const part = await reader.read();
+      if (part.done) throw new Error('Stream ended before approval');
+      received += part.value;
+    }
+    await reader.cancel();
+    const cursor = Number(received.match(/id: (\d+)\nevent: tool_pending/)![1]);
+    const login = await app.inject({ method: 'POST', url: '/auth/login', payload: developmentUser });
+    const second = { cookie: responseCookie(login.headers['set-cookie']) };
+    const messages = await app.inject({ method: 'GET', url: path + '/messages', headers: second });
+    expect(messages.json().messages).toEqual([]);
+    const runId = messages.json().activeRun.id;
+    const replayUrl = path + '/runs/' + runId + '/events';
+    async function listedConversation(headers: { cookie: string }) {
+      const list = await app.inject({ method: 'GET', url: '/chat', headers });
+      expect(list.statusCode).toBe(200);
+      return list.json().conversations.find((item: { id: string }) => item.id === id);
+    }
+    expect(await listedConversation(second)).toMatchObject({ activeRunId: runId });
+    const admin = await app.inject({ method: 'POST', url: '/auth/login', payload: developmentAdmin });
+    const other = { cookie: responseCookie(admin.headers['set-cookie']) };
+    expect(await listedConversation(other)).toBeUndefined();
+    expect((await app.inject({ method: 'GET', url: replayUrl, headers: other })).statusCode).toBe(404);
+    for (const [change, code] of [
+      [{ message: 'changed input' }, 'REQUEST_CONFLICT'],
+      [{ requestId: randomUUID() }, 'RUN_ACTIVE'],
+    ] as const) {
+      const rejected = await app.inject({ method: 'POST', url: path + '/stream', headers: second, payload: { ...payload, ...change } });
+      expect(rejected.statusCode).toBe(409);
+      expect(rejected.json().code).toBe(code);
+    }
+    const stale = randomUUID();
+    for (const endpoint of ['abort', 'approve', 'steer']) {
+      const rejected = await app.inject({ method: 'POST', url: path + '/' + endpoint, headers: second,
+        payload: { runId: stale, toolCallId: 'http-approval-call', approved: true, message: '上一轮的引导' } });
+      expect(rejected.statusCode).toBe(409);
+      expect(rejected.json().code).toBe('STALE_RUN');
+    }
+    const approved = await app.inject({ method: 'POST', url: path + '/approve', headers: second,
+      payload: { runId, toolCallId: 'http-approval-call', approved: true } });
+    expect(approved.statusCode).toBe(200);
+    const resumed = await app.inject({ method: 'GET', url: replayUrl, headers: { ...second, 'last-event-id': String(cursor) } });
+    expect(resumed.body.startsWith(`id: ${cursor + 1}\n`)).toBe(true);
+    expect(resumed.body).toContain('event: approval_decided');
+    expect(resumed.body).toContain('event: result');
+    expect(await listedConversation(second)).toMatchObject({ activeRunId: null });
+    const replay = await app.inject({ method: 'POST', url: path + '/stream', headers: second, payload });
+    expect(replay.body.endsWith(resumed.body)).toBe(true);
+    expect(replay.body.match(/event: tool_finished/g)).toHaveLength(1);
+    expect(providerRequests.length - start).toBe(2);
+    const traceUrl = '/telemetry/traces/' + runId;
+    expect((await app.inject({ method: 'GET', url: traceUrl, headers: second })).statusCode).toBe(403);
+    const trace = await app.inject({ method: 'GET', url: traceUrl, headers: other });
+    expect(trace.json().spans.map((s: { name: string }) => s.name)).toEqual(expect.arrayContaining([
+      'chalk.chat.request', 'chalk.agent.run', 'pi.ai.request', 'chalk.agent.approval',
+    ]));
+    expect(trace.body).not.toMatch(/断线审批链路|审批后的学习会话|fixture-key|http-approval-call/);
+  });
+
+  it('fences interrupted workers, records uncertain effects and releases the conversation', async () => {
+    const created = await app.inject({ method: 'POST', url: '/chat', headers: { cookie }, payload: { title: '恢复' } });
+    const { id, sessionId } = created.json().conversation;
+    const db = getDb();
+    const runs = createAgentRunsDal(db);
+    const session = await openSession(userId, sessionId);
+    const requestId = randomUUID();
+    const attempts = await Promise.all([1, 2].map(() => runs.admit(userId, id, requestId, 'same-input')));
+    expect(attempts.map((a) => a.kind).sort()).toEqual(['created', 'duplicate']);
+    const { run } = attempts[0]!;
+    const call = { toolCallId: 'write', toolName: 'rename_current_conversation' };
+    await withRun(run, () => runs.begin(call));
+    await expect(withRun(run, () => runs.begin(call))).rejects.toThrow();
+    await db.update(agentRuns).set({ leaseUntil: new Date(0) }).where(eq(agentRuns.id, run.id));
+    await runs.reap();
+    expect(await runs.heartbeat(run)).toBeUndefined();
+    expect(await runs.historyBoundary(userId, id, sessionId)).toMatchObject({ interruptedRun: { id: run.id } });
+    await expect(withRun(run, () => session.appendEvent('late', {}))).rejects.toThrow('no longer active');
+    expect((await runs.page(run, 0)).rows).toMatchObject([{ type: 'error', data: { code: 'RUN_INTERRUPTED' } }]);
+    const calls = await db.select().from(agentToolCalls).where(eq(agentToolCalls.runId, run.id));
+    expect(calls).toMatchObject([{ status: 'unknown' }]);
+    const next = await runs.admit(userId, id, randomUUID(), 'new-input');
+    expect(next.kind).toBe('created');
+    await runs.cancel(userId, id);
+    await expect(withRun(next.run, () => runs.begin(call))).rejects.toThrow('cancelled');
+    await runs.publish(next.run, { type: 'result', data: { status: 'aborted' } }, 'aborted');
+  });
+
   it('persists a redacted run summary for each conversation turn', async () => {
     const provider = await app.inject({
       method: 'POST',
@@ -1029,6 +1256,61 @@ describe('API auth and chat interface', () => {
       runs: [expect.objectContaining({ conversationId, status: 'completed' })],
     });
     expect(JSON.stringify(details.json())).not.toContain('PRIVATE_STUDENT_OBSERVATION_INPUT');
+
+    // Subagents have independent session IDs but belong to the same billed conversation.
+    await createAgentRunObservationsDal(getDb()).record(userId, {
+      conversationId, sessionId: randomUUID(), modelProviderId: fixtureProviderId, modelId: 'fixture-model',
+      observation: { status: 'completed', startedAt: Date.now(), durationMs: 1, inputTokens: 8, totalCost: 0.1 },
+    });
+    const combined = await app.inject({
+      method: 'GET', url: `/telemetry/conversations/${conversationId}`, headers: { cookie: adminCookie },
+    });
+    expect(combined.json().summary).toMatchObject({ runCount: 2, inputTokens: 8, totalCost: 0.1 });
+  });
+
+  it('selects owner memory per run without putting it in history, event replay or traces', async () => {
+    const db = getDb();
+    const settings = createAgentSettingsDal(db);
+    const initial = (await settings.get(userId))?.memoryInjectionEnabled ?? true;
+    const entry = { userId, layer: 'L3', section: '学习任务', slot: 'recent' };
+    const selected = '人物描写练习 MEMORY_RELEVANT';
+    const unrelated = '几何证明 MEMORY_UNRELATED';
+    const rows = await db.insert(memoryEntries).values([{ ...entry, text: selected }, { ...entry, text: unrelated }]).returning();
+    try {
+      await settings.setMemoryInjectionEnabled(userId, true);
+      const created = await app.inject({ method: 'POST', url: '/chat', headers: { cookie }, payload: { title: '阅读' } });
+      const id = created.json().conversation.id;
+      const events = await streamConversation(id, '如何分析人物描写？');
+      const runId = events.find((e) => e.type === 'run_started')!.data.runId;
+      const input = JSON.stringify(providerRequests.at(-1));
+      expect(input).toContain('MEMORY_RELEVANT');
+      expect(input).not.toContain('MEMORY_UNRELATED');
+      const history = await app.inject({ method: 'GET', url: `/chat/${id}/messages`, headers: { cookie } });
+      expect(history.body + JSON.stringify(events)).not.toContain('MEMORY_');
+      const login = await app.inject({ method: 'POST', url: '/auth/login', payload: developmentAdmin });
+      const trace = await app.inject({ method: 'GET', url: `/telemetry/traces/${runId}`,
+        headers: { cookie: responseCookie(login.headers['set-cookie']) } });
+      expect(trace.json().spans).toContainEqual(expect.objectContaining({
+        name: 'chalk.agent.context', attributes: expect.objectContaining({ selectedCount: 1, providerCount: 1 }),
+      }));
+      expect(trace.body).not.toContain('MEMORY_');
+
+      await settings.setMemoryInjectionEnabled(userId, false);
+      await streamConversation(id, '再讲一个人物描写的例子');
+      expect(JSON.stringify(providerRequests.at(-1))).not.toContain('MEMORY_');
+    } finally {
+      await settings.setMemoryInjectionEnabled(userId, initial);
+      for (const row of rows) await db.delete(memoryEntries).where(eq(memoryEntries.id, row.id));
+    }
+  });
+
+  it('keeps upstream error bodies out of replay and history', async () => {
+    const created = await app.inject({ method: 'POST', url: '/chat', headers: { cookie }, payload: { title: '错误处理' } });
+    const id = created.json().conversation.id;
+    const events = await streamConversation(id, 'Provider 错误分类');
+    expect(events.at(-1)).toMatchObject({ type: 'error', data: { category: 'provider' } });
+    const history = await app.inject({ method: 'GET', url: `/chat/${id}/messages`, headers: { cookie } });
+    expect(JSON.stringify(events) + history.body).not.toContain('fixture provider rejected the request');
   });
 
   it('returns the original transcript after a compaction entry is written', async () => {

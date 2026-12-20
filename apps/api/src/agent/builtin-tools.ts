@@ -1,4 +1,4 @@
-import { ToolRegistry, type RuntimeTool } from '@chalk/agent-runtime';
+import { ToolRegistry, type RuntimeTool } from '@chalk/agent-harness';
 
 import {
   createRenameConversationTool,

@@ -74,6 +74,12 @@ describe('model catalog', () => {
     }));
   });
 
+  it('offers the current DeepSeek Flash model used by Chat', () => {
+    expect(createModelCatalog().listModels('deepseek')).toContainEqual(expect.objectContaining({
+      id: 'deepseek-flash', thinkingLevels: expect.arrayContaining(['off']),
+    }));
+  });
+
   it('fails closed when the selected model does not exist', async () => {
     const catalog = createModelCatalogFromModels(createModels());
 
@@ -94,6 +100,18 @@ describe('model catalog', () => {
       modelId: faux.getModel().id,
       thinkingLevel: 'high',
     })).rejects.toThrow('Thinking level high is not supported');
+  });
+
+  it.each(['error', 'aborted'] as const)('does not report a resolved Pi %s as a successful connection', async (stopReason) => {
+    const faux = fauxProvider();
+    faux.setResponses([fauxAssistantMessage('', { stopReason, errorMessage: 'PRIVATE_PROVIDER_DETAILS' })]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+
+    await expect(createModelCatalogFromModels(models).testConnection({
+      providerId: faux.provider.id,
+      modelId: faux.getModel().id,
+    })).rejects.toThrow(/^Provider connection failed$/);
   });
 
   it('tests a provider with a bounded real model request', async () => {

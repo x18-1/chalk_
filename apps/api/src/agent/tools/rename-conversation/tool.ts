@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox';
 
-import type { RuntimeTool } from '@chalk/agent-runtime';
+import type { RuntimeTool } from '@chalk/agent-harness';
 
 import { RENAME_CONVERSATION_PROMPT } from './prompts';
 

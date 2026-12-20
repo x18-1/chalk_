@@ -32,12 +32,9 @@ export class MemoryService {
     return { text: renderMemory(entries), entries };
   }
 
-  async promptContext(userId: string) {
+  async getMemoryInjectionEnabled(userId: string) {
     const settings = await this.settings.get(userId);
-    if (!(settings?.memoryInjectionEnabled ?? true)) return '';
-    const result = await this.read(userId);
-    if (!result.entries.length) return '';
-    return `## memory\n${result.text.slice(0, 8_000)}`;
+    return settings?.memoryInjectionEnabled ?? true;
   }
 
   listEntries(userId: string, options: { layer?: MemoryLayer; surface?: string; slot?: string; includeArchived?: boolean } = {}) {
