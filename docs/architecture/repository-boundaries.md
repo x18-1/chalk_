@@ -14,7 +14,7 @@ apps/
 └── rag-sidecar/          # Python LightRAG 内部部署单元；不属于 pnpm workspace package
 
 packages/
-├── agent-runtime/        # 通用 Agent 执行、MCP、session 与 telemetry 能力
+├── agent-harness/        # 通用 Agent 执行、MCP、session 与 telemetry 能力
 └── chalkboard/           # 可复用课件、播放、渲染和交互模块
 
 tests/e2e/                # 跨 Web/API 的浏览器测试
@@ -28,19 +28,19 @@ tests/e2e/                # 跨 Web/API 的浏览器测试
 
 ```text
 apps/web  ──HTTP/SSE──> apps/api
-apps/api  ────────────> packages/agent-runtime
+apps/api  ────────────> packages/agent-harness
 apps/api  ────────────> packages/chalkboard
 apps/web  ────────────> packages/chalkboard 的浏览器入口（需要时）
 apps/api  ──internal HTTP──> apps/rag-sidecar（LightRAG query/index）
 
-packages/chalkboard ──> packages/agent-runtime 的稳定公共接口（仅有真实需要时）
+packages/chalkboard ──> packages/agent-harness 的稳定公共接口（仅有真实需要时）
 ```
 
 禁止：
 
 ```text
 packages/* ──X──> apps/*
-packages/agent-runtime ──X──> packages/chalkboard
+packages/agent-harness ──X──> packages/chalkboard
 apps/web ──X──> Drizzle / Postgres / Fastify / 服务端凭据
 循环 package 依赖
 apps/rag-sidecar ──X──> apps/api 源码（只能使用版本化内部协议）
@@ -98,9 +98,11 @@ apps/rag-sidecar ──X──> apps/api 源码（只能使用版本化内部协
 - 直接写入学生证据账本、掌握度或其他业务数据；
 - 对浏览器或公网暴露接口。
 
-### `packages/agent-runtime`
+### `packages/agent-harness`
 
-负责通用 Agent 执行能力，包括 Pi Agent runtime、工具接口、MCP 协议适配、session 接口、compaction 和运行 telemetry。它使用调用方注入的 Pi LLM 能力和已装配的 system Prompt，不负责 Chalk 产品 Prompt、模型目录装配、用户模型选择或 Provider 配置。
+负责通用 Agent 执行能力，包括运行生命周期、Pi Agent 循环、工具接口、MCP 协议适配、会话接口、上下文管理和 Trace。
+[上下文管理器](agent-harness.md#教学上下文) 统一执行预算、去重、历史压缩与模型输入组装。教学记忆的读取授权、相关性和优先级由 API 的 `ContextProvider` 提供。
+它使用调用方注入的 Pi LLM 能力和已装配的 system Prompt，不负责 Chalk 产品 Prompt、模型目录装配、用户模型选择或 Provider 配置。
 
 它不知道 Chalk 的 Fastify route、Drizzle schema、用户表、产品权限或对象存储。应用能力通过接口注入，例如已装配的 Pi LLM 能力、approval port、session repository 和工具集合。
 
@@ -136,7 +138,7 @@ apps/rag-sidecar ──X──> apps/api 源码（只能使用版本化内部协
 - pnpm workspace 只包含 `apps/*` 和 `packages/*`；
 - `packages/*` 未导入 `apps/*`；
 - Web 通过 HTTP/SSE 调用独立 API；
-- API 组合 `@chalk/agent-runtime`，产品凭据 adapter 位于 API；
+- API 组合 `@chalk/agent-harness`，产品凭据 adapter 位于 API；
 - Pi `ModelCatalog`、Provider 创建和模型选择已位于 `apps/api/src/providers/llm/`，runtime 只接收 API 注入的已解析 LLM 能力；
 - `agents/` 已处于 workspace 之外。
 

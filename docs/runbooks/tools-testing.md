@@ -2,7 +2,7 @@
 
 > 文档状态：Accepted
 > 实施状态：Partial
-> 适用范围：`packages/agent-runtime`、`apps/api/src/agent/tools`
+> 适用范围：`packages/agent-harness`、`apps/api/src/agent/tools`
 > 最后核验：2026-08-24
 
 ## 1. 测试层次
@@ -21,7 +21,7 @@ Tools 测试分为三层：
 
 ```bash
 pnpm --filter @chalk/api test:unit
-pnpm --filter @chalk/agent-runtime typecheck
+pnpm --filter @chalk/agent-harness typecheck
 pnpm --filter @chalk/api typecheck
 pnpm --filter @chalk/api build
 ```

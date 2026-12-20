@@ -35,12 +35,15 @@ CHALK_EVAL_WEB_URL=http://127.0.0.1:3002
 CHALK_EVAL_EMAIL=eval@example.com
 CHALK_EVAL_PASSWORD='...'
 
-CHALK_EVAL_DIRECTOR_MODEL=deepseek:deepseek-v4-flash
-CHALK_EVAL_PARTICIPANT_MODEL=deepseek:deepseek-v4-flash
-CHALK_EVAL_JUDGE_MODEL=deepseek:deepseek-v4-flash
+CHALK_EVAL_DIRECTOR_MODEL=deepseek:deepseek-flash
+CHALK_EVAL_PARTICIPANT_MODEL=deepseek:deepseek-flash
+CHALK_EVAL_JUDGE_MODEL=deepseek:deepseek-flash
 CHALK_EVAL_VLM_MODEL=deepseek-eval:deepseek-v4-flash-vision-exp
 DEEPSEEK_API_KEY='...'
 ```
+
+内置 `deepseek` Provider 在 Pi 1.10.0 中使用 `deepseek-flash`（DeepSeek V4.1 Flash）。
+运行时直接使用模型目录中的 ID。
 
 当前 eval-only `deepseek-eval` compatibility Provider 用于接入锁定版 `pi-ai` 尚未内置的 [`deepseek-v4-flash-vision-exp`](https://api-docs.deepseek.com/guides/vision/)，不会替换生产 `deepseek` Provider。该模型同时声明 text/image input，可用于 judge 和 VLM；凭据只从 eval 进程的 `DEEPSEEK_API_KEY` 读取。其 catalog 成本采用[官方定价](https://api-docs.deepseek.com/quick_start/pricing/)的峰值费率作为保守上界，因为实际输入、cache hit 和输出价格随 UTC 峰谷时段变化，图片会按尺寸折算为输入 token。
 

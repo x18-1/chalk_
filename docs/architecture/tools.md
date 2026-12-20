@@ -2,8 +2,8 @@
 
 > 文档状态：Draft
 > 实施状态：Documented
-> 适用范围：`packages/agent-runtime` 的通用 Tool 执行模块、`apps/api` 的工具装配与配置
-> 最后核验：2026-08-24
+> 适用范围：`packages/agent-harness` 的通用 Tool 执行模块、`apps/api` 的工具装配与配置
+> 最后核验：2026-12-20
 
 本文定义 Chalk Agent Tool 的长期契约。它不是某一个具体工具的使用说明，而是所有内置工具、Chalk 业务工具、Subagent 工具和 MCP 工具进入 Agent 前必须满足的共同规范。
 
@@ -19,7 +19,7 @@ Tool 是一个受控的 Agent 能力单元。一个合格的 Tool 契约必须�
 - 取消、超时、拒绝和执行失败如何区分；
 - 谁能配置、调用和审计它。
 
-Tool 的执行复杂度集中在 `packages/agent-runtime` 的 Tool 模块中。业务工具只实现窄的执行接口，不在每个工具里重复实现审批、超时、结果限制和 telemetry。
+Tool 的执行复杂度集中在 `packages/agent-harness` 的 Tool 模块中。业务工具只实现窄的执行接口，不在每个工具里重复实现审批、超时、结果限制和 telemetry。
 
 ## 2. 适用边界
 
@@ -104,7 +104,12 @@ register
 
 工具可以声明更严格的限制，不能超过硬上限。忽略 `AbortSignal` 的工具不得被标记为可取消可靠；实现评审必须补充说明其资源释放方式。
 
-结果截断必须可观测，并向模型返回明确的 `details.resultTruncated` 标记，不能静默丢失内容。当前第一阶段只提供截断事实，不伪造“继续读取”能力；需要分页或继续读取的工具必须在自己的 TypeBox 参数和 details 中定义稳定 cursor/token，并在下一阶段接入通用 continuation 契约。二进制、图片和未来的 artifact 需要独立的大小契约，不得借用文本字符数假装已完成限制。
+结果截断写入 details.resultTruncated 和 Trace，正文也标出截断。主教师注册 read_tool_result 后，
+超过单次字符预算的纯文本成功结果可带下一页游标。模型可在同一运行内读取后续内容，无需重新调用原工具。
+游标绑定用户、会话、conversation 和本次运行的 Registry，正文每页约 8,000 个 UTF-16 代码单元，避免切断代理对。
+完整快照上限 128,000，最多 64 份，缓存合计上限 512,000，超出时依次淘汰最早的快照。无效或过期游标返回 read_cursor_expired。
+关闭读取工具、结果包含图片、结果超过快照上限或工具限制不足 128 字符时保留原截断路径。
+若上游工具已经截断，分页只能覆盖传给 Registry 的文本。原始文件、二进制和跨运行读取仍走各自的资源协议。
 
 ## 6. 审批策略
 
@@ -162,6 +167,15 @@ Read 工具还可以返回资源专属稳定码：`read_cursor_invalid`、`read_
 
 Telemetry 不得通过匹配错误字符串来判断状态。参数脱敏、审批摘要和原文审计属于后续阶段，在没有明确数据分类前不能默认写入完整参数。
 
+Pi 在调用 Tool wrapper 前完成参数校验。Harness 在 `beforeToolCall` 标记已通过校验的调用。
+校验失败的已注册工具产生独立的 `chalk.agent.tool_call` Span，来源为 `preflight`，
+`tool_finished.errorCode` 与 Span 的 `errorCategory` 都为 `invalid_arguments`。
+未注册的工具、输出截断和已取消的调用分别标记为 `tool_not_found`、`output_truncated` 和
+`cancelled`。未通过前置检查的调用不会进入工具实现。成功结果超出预算时，Span 的
+`resultTruncated` 为真。管理员可以在调用链展开查看此标记、错误类别和 Run 的模型请求轮数。
+
+运行轮数、重复批次检测、请求重试和生命周期回调见[运行保护与扩展机制](agent-harness.md#运行保护与扩展机制)。
+
 ## 10. 后续扩展
 
 以下能力不属于第一阶段，但接口设计不能阻塞它们：
@@ -169,19 +183,20 @@ Telemetry 不得通过匹配错误字符串来判断状态。参数脱敏、审�
 - 稳定工具 ID、版本和迁移；
 - 参数字段级脱敏和审批摘要；
 - 账户级 quota/计费预算（本阶段明确不实现；若未来需要，另立 ADR 与持久化服务）；
-- 幂等键与重复调用检测；
+- 跨 Run 的业务幂等键；
 - 独立 Tool output schema；
 - Run 内动态 Tool 加载与复杂批次调度；
 - 工具安装、来源签名和供应链信任；
 - 多实例执行队列和可恢复调用。
 
-当前 Registry 仅在自身生命周期内按 `toolCallId` 合并相同参数的重入调用，并对同一 id 的不同
-参数 fail closed。该内存保护不跨 Runtime 或 API 进程，不构成 exactly-once、崩溃恢复或
-持久化 Job；这些能力不是新增 Tool 的第一阶段门禁。
+Registry 在自身生命周期内按 `toolCallId` 合并相同参数的重入调用，拒绝同一 ID 对应的不同参数。
+Chat Run 同时通过 `ToolExecutionStore` 在审批后、实际执行前写入 PostgreSQL，以
+`(run_id, tool_call_id)` 唯一键拒绝重复派发。超时、取消及结果不明的请求记为 `unknown`，
+不自动重放。外部副作用没有 exactly-once 保证。详见 [Tool 执行记录](../spec/agent-tools-design-spec.md)。
 
 ## 11. Read 工具与继续读取
 
-`read_resource` 负责 Chalk 上传资源，`read_mcp_resource` 专门负责 MCP Resource；两者都使用有界文本读取和签名 continuation cursor，但不会在一个 schema 中混用资源来源。MCP Resource 通过 `<server-id>/<resource-uri>` 引用，并由 MCP client 读取远端文本后复用分页和 snapshot 校验。MCP 连接初始化会发现 `resources/list` 并处理分页，proxy `search` 返回 Resource 的 `id`，因此模型不需要猜测 URI。
+`read_resource` 负责 Chalk 上传资源，`read_mcp_resource` 专门负责 MCP Resource；两者都使用有界文本读取和签名 continuation cursor，但不会在一个 schema 中混用资源来源。MCP Resource 通过 `<server-id>/<resource-uri>` 引用，并由 MCP client 读取远端文本后复用分页和 snapshot 校验。仅显式开启 Resources 的测试 fixture 执行 `resources/list` 并通过 proxy `search` 返回 Resource ID。生产环境不发现 Resource，也不注册 `read_mcp_resource`。
 
 Skill 使用独立的 `read_skill` 工具，不接受文件路径，只接受已加载 Skill 的名称。工具仅允许读取当前用户已启用且允许模型调用的 Skill，并把 `SKILL.md` 正文作为受限文本结果返回；停用、未加载或 `disable-model-invocation: true` 的 Skill 均 fail closed。Skill 摘要仍通过 system prompt 渐进披露，避免启动时把所有正文塞入上下文。API 只把应用内置 `skills` 目录及其真实路径下的子目录标记为 trusted；其他 `SKILLS_DIRS` 来源不会进入 Agent。
 

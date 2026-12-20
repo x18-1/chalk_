@@ -55,8 +55,8 @@ test -f .env || cp .env.example .env
 
 # 首次创建 worktree 或 lockfile 变化时执行
 pnpm install --frozen-lockfile
-# 首次启动或修改 packages/agent-runtime 后执行
-pnpm --filter @chalk/agent-runtime build
+# 单独构建 Harness，API 的 dev 和 build 脚本也会执行这一步
+pnpm --filter @chalk/agent-harness build
 pnpm env:check
 pnpm infra:config
 pnpm infra:up
@@ -97,9 +97,8 @@ curl -fsS "http://127.0.0.1:<api-port>/health"
 
 `pnpm infra:up` 只启动 PostgreSQL 和 MinIO 等基础设施；API 和 Web 由 `pnpm dev` 作为本机进程运行。
 
-全新 worktree 尚未生成 `packages/agent-runtime/dist`，而 API 开发进程会从 workspace package
-的 `dist/index.js` 加载运行时，因此首次启动前必须执行一次 Agent Runtime build。修改
-`packages/agent-runtime` 后也要重新 build，直到仓库提供统一的 workspace watch 编排。
+API 从 `packages/agent-harness/dist/index.js` 加载运行时。`@chalk/api` 的 dev 和 build 脚本会先构建 Harness。
+开发期间修改 Harness 源码后，重新构建该包并重启 API，使进程加载最新产物。
 
 Drizzle CLI 从 `apps/api` 启动，不会自动读取 worktree 根目录 `.env`。执行 `db:generate`、
 `db:migrate` 或 `db:studio` 前，必须在当前 shell 显式导出 `.env`；不能因为 URL 缺失而改用

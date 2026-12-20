@@ -14,7 +14,7 @@ Chalk 需要让 Agent 跨会话理解学生，同时保留可审阅、可纠正�
 3. L2/L3 是可编辑的记忆条目。每条条目保存来源引用、层级范围、版本和状态；Agent 只能通过受控的 Memory port 读写，不能直接访问数据库。
 4. 所有 memory 表以 `userId` 为 owner。DAL 的每个公开方法都先验证身份，并在 SQL where/复合唯一键中包含 owner 条件。
 5. 首个实现提供三个持久化对象：`memory_events`、`memory_entries`、`memory_cursors`。后续 consolidation run/checkpoint 另建持久化模型，不使用进程内全局状态作为恢复权威。
-6. `read_memory` 默认读取当前 owner 的活动 L3 条目；`write_memory` 仅用于明确的偏好/目标/教学要求，采用无审批的 conditional policy（输入仍受 schema 限制）。用户可在设置中控制 L3 是否自动注入每个 Chat turn 的 system prompt；关闭注入不影响记忆持久化。掌握度真值仍属于结构化学习证据和确定性判定模块。
+6. `read_memory` 默认读取当前 owner 的活动 L3 条目；`write_memory` 仅用于明确的偏好/目标/教学要求，采用无审批的 conditional policy（输入仍受 schema 限制）。用户可在设置中控制 L3 是否按需作为[教学上下文](../architecture/agent-harness.md#教学上下文)提供给主教师；关闭注入不影响记忆持久化。掌握度真值仍属于结构化学习证据和确定性判定模块。
 
 ## 数据模型
 

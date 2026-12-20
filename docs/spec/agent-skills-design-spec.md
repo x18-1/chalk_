@@ -56,47 +56,49 @@ Code 通常把 Skill 作为本地目录/Markdown command 管理；DeepTutor 明�
 ## 4. 注入 Pi Agent 的链路
 
 ```text
-SkillRegistry.reload({ ownerId })
+runtimeSkills(userId)
   -> builtin filesystem discovery + user-skill store merge
   -> source/owner/duplicate/diagnostic checks
   -> enabledSkillNames from owner settings
-  -> Chalk metadata formatter（name/description/source + read_skill 提示）
+  -> Chalk metadata formatter（name/description/source）
   -> buildPrompt(CHAT_MAIN, { skillsPrompt })
   -> Agent.initialState.systemPrompt
 
 model tool call read_skill({ name })
   -> ToolRegistry wrapper
+  -> resolveSkill(name) checks owner, revision and availability
   -> SkillRegistry.read(name, enabledSkillNames)
   -> bounded tool_result
   -> next Pi turn
 ```
 
-Chalk 使用 Pi `@earendil-works/pi-agent-core@0.84.1` 的 `Agent` 作为执行内核。Pi 提供
-`loadSkills`/`loadSourcedSkills`（发现与 frontmatter 解析）、`formatSkillsForSystemPrompt`
-和 `formatSkillInvocation`（正文格式化）等 Skill helper，但没有替 Chalk 完成 owner-scoped、
-enabled 检查和 references 授权的通用 `read_skill` Tool。Pi 的通用 metadata formatter 还会提示
-模型根据 location 使用文件读取工具，这与 Chalk 的受限 `read_skill` 及 virtual user path 不一致；
-因此 Chalk 复用发现与正文格式化，自行生成不含文件路径的 name/description/source manifest，并在
-其中明确唯一读取入口。Chalk 在
-`packages/agent-runtime/src/skills/read-skill-tool.ts` 提供底层 Tool 实现，API 组合入口位于
+Chalk 使用 `@earendil-works/pi-agent-core@1.10.0` 的 `Agent` 作为执行内核。Skill 发现、
+正文格式化和权限校验由 Chalk 的会话适配层维护。`packages/agent-harness/src/skills/skill-loader.ts`
+只扫描已配置目录的一级子目录，读取其中的普通文件 `SKILL.md`。目录名须与 YAML 中的
+`name` 一致，嵌套在 references 或其他资源下的文件和符号链接不会注册成 Skill。
+格式错误的文件产生诊断并跳过。未知字段仅产生诊断，不能改变权限。
+
+Chalk 自行生成不含文件路径的 name/description/source manifest。
+`packages/agent-harness/src/skills/read-skill-tool.ts` 提供底层 Tool 实现，API 组合入口位于
 `apps/api/src/agent/tools/skill-tool/`，其中 `tool.ts` 是 `read_skill` 的 Agent-facing 入口。
 
-当前 `runtime-manager` 在创建 runtime 时加载 SkillRegistry，并把动态生成的 metadata prompt
+`user-tools.ts` 加载 SkillRegistry。`create-harness.ts` 把动态生成的 metadata prompt
 和 `read_skill` 一并注入；正文不会在启动时全部展开。
 
 当前代码的 `SkillRegistry.reload()` 同时接收 trusted builtin filesystem source 与当前 owner 的
 virtual user source。`user_skills` 表由 owner DAL 管理，配置接口提供 `/user-skills` 的增删改查，
-runtime 只把当前 owner 的记录装入 Registry；virtual path 仅供 Pi 的 Skill 数据结构标识位置，不能
-作为主机文件路径读取。`read_skill` 可读取正文和受限 references，正文与 references 受 API schema
+runtime 只把当前 owner 的记录装入 Registry；virtual path 只作为内部标识。
+virtual Skill 的 references 仅从当前 owner 的数据库记录读取，缺失时直接返回错误。`read_skill` 可读取正文和受限 references，正文与 references 受 API schema
 的单项、数量和总字节上限保护。
 
 ## 5. Skill 如何加载
 
 加载采用“发现 metadata、按需读取正文”的渐进披露流程：
 
-1. API 组合层按 owner 从数据库读取 user Skill，并与 builtin 根目录一起构造 `SkillRegistry`；Registry
-   解析 builtin frontmatter、校验来源与全局名称冲突并生成诊断。
-2. `systemPrompt()` 注入每个已启用 Skill 的名称、描述、来源和读取提示；这里的“全部注入”指 metadata，不是完整正文。
+1. 主运行从 owner DAL 只取用户 Skill 的目录字段、版本摘要和更新时间，合并内置目录并检查重名。
+   配置页面保留完整详情读取。读取用户正文或引用时重新按 owner 和 ID 查询，禁用、改名、版本变化均拒绝使用旧清单。
+2. `skillManifest()` 对可调用项按名称稳定排序，禁用 `read_skill` 时不附加清单。子任务只能读取本次审批列出的名称，
+   详见[子任务委派权限](agent-subagent-design-spec.md#41-委派权限)。
 3. 用户用自然语言提出与某 Skill 相关的请求时，模型调用 `read_skill({ name })`；工具再次检查
    source、owner、enabled 和 `disableModelInvocation`，然后返回有界正文。
 4. `read_skill` 的结果进入当前 Pi turn；不会自动执行 Markdown 中的命令，也不会改变 Tool 审批。

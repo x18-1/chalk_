@@ -118,7 +118,7 @@ apps/
 ├── web/                  # Next.js 产品界面
 └── rag-sidecar/          # Python LightRAG 在线检索服务
 packages/
-├── agent-runtime/        # 通用 Agent、Tools、Skills、MCP、Subagent runtime
+├── agent-harness/        # 通用 Agent、Tools、Skills、MCP、Subagent runtime
 └── chalkboard/           # Chalkboard Scene/Action schema 与播放运行时
 agents/
 └── geometry-agent/       # 数学几何 Agent 与 GeoGebra 适配

@@ -210,7 +210,7 @@ providers/
 
 除 LLM 外，同一能力下每个供应商的入口实现放在独立文件中。例如，OpenAI TTS 和 OpenAI Image 分别属于 `tts/` 和 `image/`，不合并成一个跨能力的 `openai` 文件。实现变复杂时可以增加该 Provider 私有的辅助文件，但不能把多个供应商的实现混在同一个入口文件中。当前不为 Provider 新增 package。
 
-LLM 是明确例外：统一使用 `@earendil-works/pi-ai` 已提供的 Provider、模型目录和调用协议，不在 Chalk 中为 OpenAI、Anthropic、DeepSeek 等供应商重复实现文件。`apps/api/src/providers/llm/` 负责把 Pi 的 LLM 能力与 Chalk 后端装配，包括用户凭据、自定义 Provider、模型选择和连接测试，并向普通业务 Service 与 `packages/agent-runtime` 提供同一套能力。
+LLM 是明确例外：统一使用 `@earendil-works/pi-ai` 已提供的 Provider、模型目录和调用协议，不在 Chalk 中为 OpenAI、Anthropic、DeepSeek 等供应商重复实现文件。`apps/api/src/providers/llm/` 负责把 Pi 的 LLM 能力与 Chalk 后端装配，包括用户凭据、自定义 Provider、模型选择和连接测试，并向普通业务 Service 与 `packages/agent-harness` 提供同一套能力。
 
 Provider 只负责第三方请求、参数转换、结果归一化以及供应商相关的超时、轮询和错误。课堂媒体生成、文件存储、任务状态、配额等业务编排仍放在对应 `modules/<feature>/services/` 中。Provider 不读取 Fastify request，不决定当前用户，也不绕过 DAL 读取用户数据。
 
@@ -218,7 +218,7 @@ Provider 只负责第三方请求、参数转换、结果归一化以及供应�
 
 浏览器原生 TTS/ASR 使用浏览器的 Web Speech API，不属于 `apps/api/src/providers/` 的后端 Provider。它可以作为产品配置中的客户端能力，但实际实现放在 Web 或浏览器侧运行时；后端接口必须拒绝把它当作服务端 Provider 调用。
 
-`packages/agent-runtime` 负责 Agent loop、tools、compaction 等执行机制，并使用 API 注入的 Pi LLM 能力；它不拥有 Chalk 的用户凭据、模型选择、自定义 Provider 或 Provider 配置。普通业务 Service 的单次、结构化或流式 LLM 调用也复用同一套 Pi 能力，不另建第二套 LLM Provider。
+`packages/agent-harness` 负责运行生命周期、Agent 循环、工具执行、上下文预算与历史压缩，并使用 API 注入的 Pi LLM 能力；它不拥有 Chalk 的用户凭据、模型选择、自定义 Provider 或 Provider 配置。普通业务 Service 的单次、结构化或流式 LLM 调用也复用同一套 Pi 能力，不另建第二套 LLM Provider。
 
 `packages/chalkboard` 只产生课堂或媒体需求并消费结果，不直接持有后端凭据，也不依赖 `apps/api` 的源码路径。
 

@@ -2,15 +2,15 @@
 
 > 文档状态：Accepted（设计已确认）
 > 实施状态：Partial
-> 适用分支：`feat/chat-inline-blackboard`
-> 最后核验：2026-08-31
+> 适用分支：`feat/agent-harness`
+> 最后核验：2026-12-20
 
 ## 1. 目标
 
 建立可扩展、可审计、可测试的 Tool 体系。业务 Tool 按 feature-folder 独立维护，Registry
 作为唯一组合根；Pi Agent 只接收经过可见性、权限、超时和结果上限包装后的 `AgentTool[]`。
 
-第一阶段只建设进程内执行保护，不实现动态 Tool 加载、复杂批次调度、独立 output schema、
+Tool 执行保护包括进程内去重和宿主提供的持久化调用记录。不实现动态 Tool 加载、复杂批次调度、独立 output schema、
 跨进程 exactly-once、可恢复 Tool 调用或通用持久化 Job。Runtime 创建时使用一份 Tool 快照；
 配置变化通过重建 Runtime 生效。
 
@@ -31,13 +31,13 @@ apps/api/src/agent/tools/read/         # Chalk upload/resource reading only
 
 apps/api/tests/unit/tools/
   <tool-name>.test.ts       # API/业务 Tool 的单元测试
-packages/agent-runtime/tests/unit/tools/
+packages/agent-harness/tests/unit/tools/
   tool-registry.test.ts     # Registry、Pi adapter、通用执行包装器测试
 ```
 
 实现按 feature-folder 组织，测试集中放在 package 的 `tests/unit` 下，避免把测试文件混入
 运行时模块目录。测试文件名与 Tool 名称对应；跨 Tool 的 Registry、Pi adapter 和 API 集成
-测试分别放在 `packages/agent-runtime/tests/` 或 `apps/api/tests/`。测试目录不是运行时自动
+测试分别放在 `packages/agent-harness/tests/` 或 `apps/api/tests/`。测试目录不是运行时自动
 发现入口，Tool 必须显式在组合根注册。
 
 最小 Tool 只有 `tool.ts` 和 `prompts.ts`。`prompts.ts` 不是安全边界，不得声明或暗示免审批、
@@ -69,14 +69,14 @@ type RuntimeTool = {
 
 Chalk 采用两层 Registry，而不是把所有实现放进一个全局文件：
 
-1. **通用 Registry 实现**：`packages/agent-runtime/src/tools/tool-registry.ts` 的
+1. **通用 Registry 实现**：`packages/agent-harness/src/tools/tool-registry.ts` 的
    `ToolRegistry`，负责定义校验、策略包装、超时/取消、结果限制、telemetry 和生成 Pi
    `AgentTool[]`。它不导入 `apps/api`，也不拥有 Chalk 业务数据。
 2. **应用组合根**：`apps/api/src/agent/builtin-tools.ts` 的
-   `createBuiltinToolRegistry()` 创建内置 Tool；`runtime-manager.ts` 再按当前 owner/session
+   `createBuiltinToolRegistry()` 创建内置 Tool；`user-tools.ts` 再按当前 owner/session
    注入 MCP proxy、Skill Read 和 Subagent，并调用 `registry.createAgentTools()`。
 
-因此“Registry 在哪里”的答案是：规则和执行器在 `packages/agent-runtime`，具体有哪些
+因此“Registry 在哪里”的答案是：规则和执行器在 `packages/agent-harness`，具体有哪些
 业务 Tool 在 `apps/api/src/agent` 组合。设置页的 `listRuntimeTools()` 必须复用同一组合根，
 不能另写一套清单。未来可以增加 `apps/api/src/agent/tool-catalog.ts` 作为显式组合模块，
 但它仍应调用上述通用 Registry，而不是替换它。
@@ -92,9 +92,20 @@ Tool modules
   -> Pi Agent({ initialState: { tools: AgentTool[] } })
 ```
 
-`packages/agent-runtime` 的统一包装器负责 schema/参数校验、取消、审批、超时、结果截断、
+`packages/agent-harness` 的统一包装器负责 schema/参数校验、取消、审批、超时、结果截断、
 错误码、telemetry 和 Tool 事件。Tool 实现不能直接调用 Pi，也不能直接写任意 Artifact blob；
 Chalkboard 继续遵守 `Artifact -> Scene -> Action`。
+
+### 4.1 持久化执行记录
+
+API 为 Chat Run 注入 `ToolExecutionStore`。完成参数校验、审批和取消检查之后，
+`begin({ toolCallId, toolName })` 先在 PostgreSQL 写入调用意图。主键为
+`(run_id, tool_call_id)`。重复写入、失效租约或数据库故障时禁止执行工具。
+未经审批的调用不创建执行记录，记录中不存参数和结果正文。
+
+执行后 `finish` 写入 `completed`、`failed` 或 `unknown`。取消、超时和网络请求异常时保守记为
+`unknown`。进程中断后，宿主将遗留的运行中记录标成 `unknown`，不自动重放调用。
+记录写入与外部副作用无法组成原子事务，不保证外部工具 exactly-once。
 
 ## 5. 当前实现与增强点
 
@@ -105,7 +116,7 @@ Render Chalkboard 和 Rename Conversation。下一轮 TDD 重点：
 - 让 Tool prompt hints 可被 Registry 生成 system prompt/tool summary，而不是散落字符串；
 - 统一 `details.resultTruncated`、脱敏审计摘要，并准确记录进程内 `toolCallId` 重入保护的边界；
 - 审查 settings `/tools`、Registry 和实际 Pi 注入清单的一致性；
-- 增加 capability composition 的纯函数 seam，避免条件注册逻辑散落在 runtime-manager。
+- 增加 capability composition 的纯函数 seam，避免条件注册逻辑散落在装配流程中。
 
 ### 5.1 与 Claude Code / DeepTutor 的对照审查
 
@@ -121,7 +132,7 @@ schema 校验、显式注册、effects/审批底线、timeout/AbortSignal、结�
 | output schema | Claude/DeepTutor 可声明输出结构 | 首期使用统一 `AgentToolResult` 信封和有界 `details`，不增加独立 output schema | 非目标 |
 | alias/search hint | DeepTutor registry alias，Claude searchHint | 尚未建模；首期可不做，避免多名称权限歧义 | P2 |
 | deferred 工具 | DeepTutor `load_tools`，MCP 默认 deferred | MCP 当前以 proxy 暴露，已避免注入远程 schema；首期不做动态加载 | 非目标 |
-| 幂等/恢复 | 参考项目记录 tool call/event 并处理重试 | 同一 ToolRegistry 内会合并相同 call id；不跨 Runtime/进程，不承诺 exactly-once 或恢复 | 非目标 |
+| 幂等/恢复 | 参考项目记录 tool call/event 并处理重试 | 同一 Registry 合并相同调用，Chat Run 由数据库唯一键防止重复执行，结果未知时不重放 | 已实现 |
 
 结论：Tool 的安全底座和显式 Registry 方向可以继续采用，下一轮不需要重写架构。进程内
 `toolCallId` 重入保护是防御性能力，不是其他 Tool 扩展的前置门禁；跨进程恢复、复杂调度、
@@ -160,7 +171,7 @@ OpenMAIC 的证据也要准确理解：它有很多局部限制（单 Tool timeo
 先写失败测试，再实现：
 
 1. `apps/api/tests/unit/tools/<tool-name>.test.ts`：合法最小定义可注册；空名称、重名、缺 schema、非法 effect 被拒绝。
-2. `packages/agent-runtime/tests/unit/tools/tool-registry.test.ts`：设置页清单与 `createAgentTools()` 名称集合相等；disabled Tool 不注入。
+2. `packages/agent-harness/tests/unit/tool-registry.test.ts`：设置页清单与 `createAgentTools()` 名称集合相等；disabled Tool 不注入。
 3. Policy 测试：`write/process/paid` 不能被用户 `approval=never` 降级；缺 approval port fail closed。
 4. Execution 测试：schema/语义校验、AbortSignal、超时、结果/增量截断和稳定错误码。
 5. 进程内重入测试：同一 ToolRegistry 内相同 `toolCallId` 并发进入时复用原 Promise；同一 id 不同参数 fail closed。该测试不得描述为跨进程 exactly-once 或崩溃恢复。

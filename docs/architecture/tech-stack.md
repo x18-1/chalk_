@@ -29,7 +29,7 @@
 | 数学排版 | KaTeX | 题目 Markdown/数学文本在展示层渲染 |
 | 校验 | **Zod + TypeBox** | Chalk 业务结构、DSL、API 使用 Zod；pi 的 `AgentTool.parameters` 使用 TypeBox。业务 schema 是主来源，工具边界通过明确 adapter 对接。LightRAG sidecar 的跨语言协议由 Zod 生成 JSON Schema，Python 侧使用对应的 Pydantic 模型 |
 | 测试 | Vitest + Playwright + LLM eval | 见第 6 节 |
-| 观测 | pi-telemetry + OpenTelemetry | 见第 5 节 |
+| 观测 | pi-telemetry + PostgreSQL | 见第 5 节 |
 
 ### Schema 边界
 
@@ -59,21 +59,17 @@ LLM tool arguments
 
 ## 3. Agent 运行时：pi-agent 与课堂讨论 LangGraph
 
-`@earendil-works/pi-agent-core` `0.84.1`（2026-08-07），仓库 `github.com/earendil-works/pi`。同版本号下成套：`pi-ai`（统一 LLM 层，内置 OpenAI/Anthropic/Google/Mistral/Bedrock）、`pi-telemetry`、`pi-coding-agent`、`pi-tui`、`pi-protocol`、`pi-client`、`pi-storage-sqlite-node`、`gondolin`（Alpine 沙箱）。
+主工作区锁定 `@earendil-works/pi-agent-core`、`pi-ai`、`pi-telemetry` 和 `pi-mcp` 1.10.0。
+[Chalk Agent Harness](agent-harness.md) 负责运行生命周期、会话、上下文管理、审批、Skills 和可观测性。
+旧 `pi-agent-legacy` 0.84.1 仅用于读取既有 JSONL。课堂编排继续遵守 ADR 0001。
 
-### 直接可用
-
-| 能力 | 形式 |
+| 能力 | 责任边界 |
 |---|---|
-| Agent 循环 | `Agent` + 注入 `StreamFn` |
-| Tools | `AgentTool` |
-| 权限门 | `beforeToolCall` —— 框架强制经过，不靠调用方自觉 |
-| 配额 / 审计 | `afterToolCall` |
-| **Skills** | 原生 `loadSkills(env, dirs)`：递归加载 `SKILL.md`、frontmatter 解析、ignore 文件、结构化诊断。`loadSourcedSkills` 支持来源标记 |
-| 观测 | `pi-telemetry`：`defineTelemetrySchema` 类型化 span、`AI_TELEMETRY_SCHEMA` / `HARNESS_TELEMETRY_SCHEMA` |
-| 上下文管理 | 自动 compaction（`shouldCompact` / `findCutPoint` / `estimateContextTokens`）、session 管理与搜索、branch summarization |
-
-模型层可绕开：注入自己的 `StreamFn`，pi 只需要一个 metadata 占位模型对象，多供应商路由仍由我们自己控制。
+| Agent 循环 | Pi Agent、模型流、工具调度。默认工具声明串行，允许并行的独立工具可并发 |
+| 工具 | Chalk Registry 校验输入、权限、审批、超时和执行记录。Pi MCP 负责协议 |
+| Skills | Chalk 解析元数据、记录诊断、按 owner 和信任策略启用 |
+| 会话 | PostgreSQL 按序追加，学生历史和模型压缩上下文分开读取 |
+| 观测 | 每次 Chat 运行独立采集 Pi Span，保存经筛选的诊断数据 |
 
 ### 课堂多 Agent 讨论例外
 
@@ -89,7 +85,6 @@ override 锁定 LangGraph 的 checkpoint/sdk 传递依赖组合；版本原因�
 
 ### 需要自己补
 
-- **MCP**：pi 中 grep `mcp` / `modelcontextprotocol` 零匹配。需自行适配（`@modelcontextprotocol/sdk` 起 client，MCP tool 映射为 `AgentTool`）。**第一版留接口位置，实现后置** —— 第一版所有 tool 都是自己的（几何、判题、出题、查证据），没有外部 MCP server 要接
 - **教学语义事件**：见第 5 节
 - **配额实现**：钩子在，逻辑要自己写
 
@@ -174,7 +169,7 @@ packages/<math-domain-plugin>/src/internal/geometry/
 
 | 层 | 内容 | 手段 |
 |---|---|---|
-| **可观测性** | trace、token 成本、tool 调用、延迟 | pi-telemetry + OpenTelemetry，不自己写 |
+| **可观测性** | trace、token 成本、tool 调用、延迟 | pi-telemetry 采集，PostgreSQL 存储，管理员按 Trace 查询。OpenTelemetry 导出待评估 |
 | **教学语义事件** | 正在构图 / 等你回答 / 正在判题 / 进入讨论室 / 提示层级升高 | 自己定义，但定义为 pi 的 telemetry schema，不另建一套 bus |
 
 教学语义事件的作用是让前端把状态表现成教学状态，而不是从模型文本里猜。一份 schema 同时喂 UI、日志、证据账本。
@@ -229,7 +224,7 @@ Prompt 的集中目录、英文运行版本、中文审阅版本、revision 和�
 
 ```
 packages/
-  agent-runtime/    pi-agent-core 执行封装 + tools / compaction / 观测钩子
+  agent-harness/    执行生命周期、Pi 循环、工具、上下文管理与观测
   chalkboard/       从 OpenMAIC 迁移并深化的课件模型、播放、渲染、互动与内部 Agent
 apps/
   web/                 Next.js 前端；只含页面、组件和 API client
@@ -244,13 +239,13 @@ eval/               确定性门禁 + LLM / 视觉评分 harness
 
 `@chalk/chalkboard` 是一个深模块：内部拥有 Zod 课件 schema、Scene / Action 运行模型、结构 lint、播放状态、渲染和互动；外部只暴露解析、运行和渲染所需的少量稳定接口。它是 Teaching Kernel，不拥有几何、代码或视频等 Domain Plugin 的内部对象模型。
 
-LLM Provider 统一使用 `@earendil-works/pi-ai`。`apps/api/src/providers/llm/` 负责 Pi 模型目录、用户凭据、自定义 Provider 和模型选择的应用级装配，普通业务 Service 与 `@chalk/agent-runtime` 共用这套能力；`agent-runtime` 不另建一套 LLM Provider。
+LLM Provider 统一使用 `@earendil-works/pi-ai`。`apps/api/src/providers/llm/` 负责 Pi 模型目录、用户凭据、自定义 Provider 和模型选择的应用级装配，普通业务 Service 与 `@chalk/agent-harness` 共用这套能力；`agent-harness` 不另建一套 LLM Provider。
 
-默认依赖方向为：`apps/web` 通过 `NEXT_PUBLIC_API_URL` 调用 `apps/api` 的 HTTP/SSE 接口；`apps/api` 作为组合根使用 `@chalk/agent-runtime` 与 `@chalk/chalkboard`。workspace package 不应依赖任何 app 路径；数据库、认证和产品集成由 API 的 adapter / composition root 注入。
+默认依赖方向为：`apps/web` 通过 `NEXT_PUBLIC_API_URL` 调用 `apps/api` 的 HTTP/SSE 接口；`apps/api` 作为组合根使用 `@chalk/agent-harness` 与 `@chalk/chalkboard`。workspace package 不应依赖任何 app 路径；数据库、认证和产品集成由 API 的 adapter / composition root 注入。
 
 `apps/api` 与 `apps/web` 是两个独立部署单元。API 使用 HttpOnly session cookie、精确 CORS 来源和 unsafe method 的 Origin 检查；Web 只保存内存中的界面状态，不保存 API key 或业务数据。开发环境默认 Web `:3000`、API `:3001`，由 `NEXT_PUBLIC_API_URL` 和 `WEB_ORIGIN` 连接。
 
-`@chalk/agent-runtime` 默认保持通用、独立，不依赖 `@chalk/chalkboard`。如果 Chalkboard 需要 Agent 能力，可以单向依赖 `agent-runtime` 暴露的稳定公共接口，但不能反向依赖或形成循环依赖。只有出现新的稳定 seam 和独立调用方时，才考虑新增 package。
+`@chalk/agent-harness` 默认保持通用、独立，不依赖 `@chalk/chalkboard`。如果 Chalkboard 需要 Agent 能力，可以单向依赖 `agent-harness` 暴露的稳定公共接口，但不能反向依赖或形成循环依赖。只有出现新的稳定 seam 和独立调用方时，才考虑新增 package。
 
 ## 8. 安全与合规（面向未成年人，第一版就要有正确形状）
 

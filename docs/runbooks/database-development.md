@@ -109,3 +109,27 @@ Classroom 仍未产生 Artifact、Learning Session 或其他引用时，才可�
 `0032_abnormal_leo.sql` 只为 Discussion Round 增加实例租约、心跳和停止请求列，不回写业务内容。
 历史 Round 的 `heartbeat_at` 使用迁移时默认值，因此不会在部署瞬间被恢复任务误判为陈旧；仍处于
 `running` 的孤儿 Round 会在心跳宽限期后由恢复任务收口。
+
+## Agent 会话切换到 PostgreSQL
+
+1. 停止旧服务接收 Chat 写入，等待活动运行结束。备份 PostgreSQL 和各实例的旧会话文件。
+   确认新 API 能按 `conversations.session_file_path` 中记录的路径读取原文件。不能混跑 JSONL 写入版与新版。
+2. 按本手册运行 `pnpm db:migrate`。0038 增加会话、事件、运行、工具和 Trace 表，0039 更新默认后端与审批唯一约束。
+   0040 将内置 DeepSeek 的旧 Flash 默认设置一次性更新为 `deepseek-flash`，保留自定义网关设置和历史记录。
+   新建 Chat 使用 PostgreSQL，`SESSION_BACKEND` 不控制切换。
+3. 既有 JSONL 会话首次打开时在事务内校验 owner、会话标识和文件，导入条目并切换后端。
+   失败保留原映射。修复挂载或源文件后重新打开。已切换的会话只读写数据库。源文件不会自动移除，
+   须纳入备份和隐私删除流程。以下只读查询用于盘点剩余会话与缺失的根会话。
+
+```sql
+SELECT session_backend, count(*) FROM conversations GROUP BY session_backend;
+
+SELECT count(*) AS missing_roots
+FROM conversations c
+LEFT JOIN agent_sessions s
+  ON s.conversation_id = c.id AND s.user_id = c.user_id AND s.id = c.session_id AND s.parent_id IS NULL
+WHERE c.session_backend = 'postgres' AND s.id IS NULL;
+```
+
+`missing_roots` 应为 0。冷会话尚未打开时仍可有 JSONL 行。停止写入并核对备份后才能回退。
+仅回退服务镜像会遗漏新写入的 PostgreSQL 消息。已有新写入时应优先前向修复并保留数据库快照。
