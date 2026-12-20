@@ -25,8 +25,8 @@ export const conversations = pgTable('conversations', {
   title: text('title'),
   titleSource: text('title_source').default('fallback').notNull(),
   sessionId: text('session_id').notNull(),
-  sessionFilePath: text('session_file_path').notNull(),
-  sessionBackend: text('session_backend').default('jsonl').notNull(),
+  sessionFilePath: text('session_file_path'),
+  sessionBackend: text('session_backend').default('postgres').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -37,7 +37,7 @@ export const mcpServers = pgTable('mcp_servers', {
     .notNull()
     .references(() => authUsers.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
-  transport: text('transport').notNull(), // "stdio" | "sse" | "http"
+  transport: text('transport').notNull(), // stdio or http. Retired sse configurations stay disabled.
   command: text('command'),
   args: jsonb('args'),
   url: text('url'),
@@ -83,6 +83,7 @@ export const providerCredentials = pgTable(
 export const toolApprovals = pgTable(
   'tool_approvals',
   {
+    runId: uuid('run_id'),
     id: uuid('id').defaultRandom().primaryKey(),
     conversationId: uuid('conversation_id')
       .notNull()
@@ -94,7 +95,7 @@ export const toolApprovals = pgTable(
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [unique().on(table.conversationId, table.toolCallId)],
+  (table) => [unique().on(table.conversationId, table.runId, table.toolCallId).nullsNotDistinct()],
 );
 
 export const agentSettings = pgTable(
@@ -206,6 +207,7 @@ export const agentRunObservations = pgTable(
     conversationId: uuid('conversation_id')
       .notNull()
       .references(() => conversations.id, { onDelete: 'cascade' }),
+    traceId: uuid('trace_id'),
     sessionId: text('session_id').notNull(),
     modelProviderId: text('model_provider_id'),
     modelId: text('model_id'),
