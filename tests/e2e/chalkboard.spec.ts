@@ -193,7 +193,7 @@ test('opens the real classroom workspace and completes core panel interactions',
   await expect(page.getByRole('region', { name: '实时黑板' })).toContainText('课堂 Agent 正在准备板书。');
   await page.getByRole('region', { name: '实时黑板' }).getByRole('button', { name: '收起实时黑板' }).click();
 
-  const firstShapePath = page.locator('[class*="canvasShape"] path').first();
+  const firstShapePath = page.locator('.base-element-shape svg path').first();
   await expect(firstShapePath).toHaveAttribute('d', /\S+/);
 
   await page.getByRole('tab', { name: '讲义' }).click();
@@ -206,7 +206,7 @@ test('opens the real classroom workspace and completes core panel interactions',
   await expect(authoredDiscussionSidebar.getByRole('button', { name: '结束讨论' })).toHaveCount(0);
 
   await page.getByRole('complementary', { name: '课程场景' }).getByRole('button', { name: /两边同时减去同一个数/ }).click();
-  const classroomLine = page.locator('[class*="canvasLine"] > path').first();
+  const classroomLine = page.locator('.base-element-line svg > path').first();
   await expect(classroomLine).toHaveAttribute('d', /\S+/);
   await expect(classroomLine).toHaveAttribute('marker-end', /arrow/);
 
@@ -516,9 +516,10 @@ test('renders supported slide elements and exposes unsupported imported content'
   await page.goto('/chalkboard?id=rendering-classroom');
 
   await expect(page.getByRole('heading', { name: summary.title })).toBeVisible();
-  await expect(page.getByRole('img', { name: '折线图：幅度' }).last()).toBeVisible();
-  await expect(page.locator('[class*="canvasLatexContent"] .katex').last()).toBeVisible();
-  await expect(page.getByRole('figure', { name: '代码：fourier.py' }).last()).toContainText('def fft(signal):');
+  await expect(page.locator('.base-element-chart [data-chart-state="ready"] svg').last()).toBeVisible();
+  await expect(page.locator('.base-element-latex .katex').last()).toBeVisible();
+  await expect(page.locator('.base-element-code').last()).toContainText('fourier.py');
+  await expect(page.locator('.base-element-code').last()).toContainText('def fft(signal):');
   await expect(page.getByText('暂不支持课件元素：future-widget').last()).toBeVisible();
 });
 
@@ -889,7 +890,7 @@ test('plays an authored video in the active lesson viewport', async ({ page }) =
   await expect.poll(async () => video.evaluate((element) => (element as HTMLVideoElement).paused)).toBe(false);
 });
 
-test('scopes server-backed classroom records by surface and merges them on Chats', async ({ page }) => {
+test('scopes server-backed classroom records on standalone Chalkboard and merges them on unified workspace and Chats', async ({ page }) => {
   await signIn(page);
   await page.evaluate(() => localStorage.removeItem('chalkboard:history'));
   const records = await classroomRecords(page);
@@ -900,7 +901,7 @@ test('scopes server-backed classroom records by surface and merges them on Chats
 
   await page.goto('/chat?new=1');
   await expect(page.getByRole('navigation', { name: '最近对话' })).toBeVisible();
-  await expect(page.getByRole('region', { name: '最近课堂' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '最近课堂' })).toBeVisible();
 
   await page.goto('/chats');
   await expect(page.getByRole('navigation', { name: '最近对话' })).toBeVisible();

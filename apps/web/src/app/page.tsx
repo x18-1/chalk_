@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { UnifiedLearningWorkspace } from "../features/workspace/components/unified-learning-workspace";
 
-export default function Home() {
-  redirect("/chat");
+export default function HomePage() {
+  return <UnifiedLearningWorkspace />;
 }

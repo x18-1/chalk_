@@ -134,18 +134,19 @@
 .composer:focus-within { border-color: var(--chalk-clay); box-shadow: 0 0 0 2px rgba(193, 95, 60, 0.12), var(--chalk-shadow-working); }
 .composer textarea { display: block; width: 100%; min-height: 50px; max-height: 140px; padding: 4px 0; resize: none; color: var(--chalk-ink); line-height: 1.65; background: transparent; border: 0; outline: 0; }
 .composer textarea::placeholder { color: var(--chalk-stone); }
-.composerToolbar { min-height: 30px; justify-content: space-between; gap: 8px; }
-.composerTools { gap: 5px; }
-.modelPicker { position: relative; }
-.mediaPicker { position: relative; }
-.knowledgeBasePicker { display: inline-flex; width: 142px; height: 29px; padding: 0 7px; align-items: center; gap: 5px; color: var(--chalk-stone); font-size: 11px; cursor: pointer; border: 1px solid transparent; border-radius: 6px; }
+.composerToolbar { min-height: 30px; justify-content: space-between; gap: 6px; }
+.composerTools { min-width: 0; flex: 1; gap: 4px; }
+.modelPicker { position: relative; min-width: 0; flex: 0 1 auto; }
+.mediaPicker { position: relative; flex: none; }
+.knowledgeBasePicker { display: inline-flex; min-width: 0; flex: 0 1 auto; max-width: 142px; height: 29px; padding: 0 6px; align-items: center; gap: 4px; color: var(--chalk-stone); font-size: 11px; cursor: pointer; border: 1px solid transparent; border-radius: 6px; }
 .knowledgeBasePicker:hover, .knowledgeBasePicker:focus-within { color: var(--chalk-ink); background: var(--chalk-paper-soft); border-color: var(--chalk-border-light); }
-.knowledgeBaseSelect { width: 112px; min-width: 0; padding: 0 14px 0 0; overflow: hidden; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; background: transparent; border: 0; outline: 0; }
-.modelButton { max-width: 270px; height: 29px; padding: 0 7px; gap: 5px; color: var(--chalk-stone); font-size: 11px; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.knowledgeBaseSelect { width: 100%; max-width: 112px; min-width: 44px; padding: 0 10px 0 0; overflow: hidden; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; background: transparent; border: 0; outline: 0; }
+.modelButton { display: inline-flex; width: 100%; max-width: 240px; min-width: 0; height: 29px; padding: 0 6px; gap: 4px; color: var(--chalk-stone); font-size: 11px; white-space: nowrap; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.modelButton > svg { flex: none; }
 .modelButton > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modelButton > small { flex: none; padding: 1px 4px; color: var(--chalk-clay-hover); font-size: 9px; background: #f7ede7; border-radius: 4px; }
 .modelButton:hover, .modelButton[aria-expanded="true"] { color: var(--chalk-ink); background: var(--chalk-paper-soft); border-color: var(--chalk-border-light); }
-.mediaButton { display: inline-flex; max-width: 150px; height: 29px; padding: 0 7px; align-items: center; gap: 5px; color: var(--chalk-stone); font-size: 11px; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+.mediaButton { display: inline-flex; flex: none; height: 29px; padding: 0 7px; align-items: center; gap: 4px; color: var(--chalk-stone); font-size: 11px; white-space: nowrap; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 6px; }
 .mediaButton:hover, .mediaButton[aria-expanded="true"] { color: var(--chalk-ink); background: var(--chalk-paper-soft); border-color: var(--chalk-border-light); }
 .modelMenu { position: absolute; z-index: 50; bottom: 35px; left: 0; width: min(560px, calc(100vw - 48px)); overflow: hidden; background: var(--chalk-paper); border: 1px solid var(--chalk-border); border-radius: 10px; box-shadow: var(--chalk-shadow-popover); }
 .modelSearch { display: grid; height: 42px; padding: 0 13px; grid-template-columns: 17px minmax(0, 1fr); align-items: center; gap: 7px; color: var(--chalk-stone); border-bottom: 1px solid var(--chalk-border-light); }
@@ -193,7 +194,7 @@
 .mediaProviderSelect:focus { border-color: var(--chalk-clay); box-shadow: 0 0 0 2px rgba(193, 95, 60, 0.12); }
 .mediaProviderStatus { display: inline-flex; flex: none; align-items: center; gap: 3px; color: var(--chalk-success); font-size: 10px; }
 .mediaProviderCards > p { padding: 22px 10px; margin: 0; color: var(--chalk-stone); font-size: 11px; text-align: center; }
-.sendButton, .stopButton { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; gap: 5px; color: var(--chalk-paper); cursor: pointer; background: var(--chalk-ink); border: 1px solid var(--chalk-ink); border-radius: 6px; transition: background 160ms ease, border-color 160ms ease; }
+.sendButton, .stopButton { display: inline-flex; flex: none; width: 32px; height: 32px; align-items: center; justify-content: center; gap: 5px; color: var(--chalk-paper); cursor: pointer; background: var(--chalk-ink); border: 1px solid var(--chalk-ink); border-radius: 6px; transition: background 160ms ease, border-color 160ms ease; }
 .sendButton:hover:not(:disabled), .stopButton:hover:not(:disabled) { background: var(--chalk-clay-hover); border-color: var(--chalk-clay-hover); }
 .sendButton:disabled, .stopButton:disabled { color: var(--chalk-stone); cursor: not-allowed; background: var(--chalk-border-light); border-color: var(--chalk-border-light); }
 .stopButton { width: auto; padding: 0 10px; font-size: 11px; }

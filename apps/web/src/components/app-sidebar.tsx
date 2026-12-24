@@ -232,7 +232,13 @@ export function AppSidebar({
             className={`${styles.chalkboardHistoryItem} ${selectedChalkboardId === classroom.id ? styles.chalkboardHistoryItemActive : ""}`}
             href={`/chalkboard?id=${encodeURIComponent(classroom.id)}`}
             aria-current={selectedChalkboardId === classroom.id ? "page" : undefined}
-            onClick={() => onSelectChalkboard?.(classroom.id)}
+            onClick={(event) => {
+              if (!onSelectChalkboard) return;
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+              event.preventDefault();
+              closeTransientMenus();
+              onSelectChalkboard(classroom.id);
+            }}
           >
             <PanelTop size={14} />
             <span><strong>{classroom.title}</strong><small>{classroomStatusLabel(classroom)}</small></span>

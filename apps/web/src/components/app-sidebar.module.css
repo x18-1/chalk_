@@ -24,7 +24,7 @@
 .groupMenuPopover button { display: flex; width: 100%; min-height: 32px; padding: 0 8px; align-items: center; justify-content: space-between; color: var(--chalk-ink-soft); font-size: 12px; text-align: left; cursor: pointer; background: transparent; border: 0; border-radius: 5px; }
 .groupMenuPopover button:hover { color: var(--chalk-ink); background: var(--chalk-paper-soft); }
 
-.conversationList { display: flex; min-height: 0; padding-right: 2px; overflow-y: auto; flex-direction: column; gap: 10px; }
+.conversationList { display: flex; flex: 1 1 0; min-height: 80px; padding-right: 2px; overflow-y: auto; flex-direction: column; gap: 10px; }
 .conversationGroup { display: flex; flex-direction: column; gap: 0; }
 .conversationGroup h2 { padding: 4px 8px 3px; margin: 0; color: var(--chalk-stone); font-size: 11px; font-weight: 600; }
 .conversationItem { position: relative; display: flex; width: 100%; min-height: 32px; align-items: center; border-radius: 6px; transition: background 160ms ease; }
@@ -55,10 +55,10 @@
 .emptyConversations { margin: 14px 8px; color: var(--chalk-stone); font-size: 12px; }
 
 @keyframes conversation-running-spin { to { transform: rotate(360deg); } }
-.chalkboardHistory { padding: 18px 0 0; margin: 8px 8px 0; border-top: 1px solid var(--chalk-border-light); }
-.chalkboardHistoryHeading { display: flex; padding: 0 8px 7px; align-items: center; justify-content: space-between; color: var(--chalk-stone); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
-.chalkboardHistoryHeading small { color: var(--chalk-stone-light); font-size: 10px; font-weight: 500; }
-.chalkboardHistoryList { display: flex; flex-direction: column; gap: 2px; }
+.chalkboardHistory { display: flex; flex: 0 1 auto; min-height: 0; max-height: 36%; padding: 14px 0 0; margin: 8px 4px 0; flex-direction: column; border-top: 1px solid var(--chalk-border-light); }
+.chalkboardHistoryHeading { display: flex; flex: none; padding: 0 8px 7px; align-items: center; justify-content: space-between; color: var(--chalk-stone); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
+.chalkboardHistoryHeading small { color: var(--chalk-stone); font-size: 10px; font-weight: 500; }
+.chalkboardHistoryList { display: flex; min-height: 0; overflow-y: auto; flex-direction: column; gap: 2px; }
 .chalkboardHistoryItem { display: flex; min-width: 0; min-height: 38px; padding: 7px 8px; align-items: center; gap: 8px; color: var(--chalk-stone); text-decoration: none; border-radius: 6px; }
 .chalkboardHistoryItem:hover { color: var(--chalk-ink); background: var(--chalk-paper); }
 .chalkboardHistoryItemActive { color: var(--chalk-clay-hover); background: var(--chalk-paper); box-shadow: inset 2px 0 0 var(--chalk-clay); }

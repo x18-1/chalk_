@@ -11,7 +11,7 @@ const protectedPrefixes = ["/chat", "/chats", "/chalkboard", "/observability", "
 
 export function AuthBoundary({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const protectedPage = protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  const protectedPage = pathname === "/" || protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   const [state, setState] = useState<"loading" | "ready" | "error">(protectedPage ? "loading" : "ready");
   const [attempt, setAttempt] = useState(0);
   const verifiedSessionRef = useRef(false);

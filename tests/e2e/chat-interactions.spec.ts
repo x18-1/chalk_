@@ -354,14 +354,21 @@ test('keeps thinking private while restoring multiple tool results from durable 
 
     await page.goto(`/chat?conversation=${conversationId}`);
     await expect(page.getByText('现在先写出最直接的一组等量关系。')).toBeVisible();
-    await expect(page.getByText('fixture inspection tool', { exact: true })).toBeVisible();
-    await expect(page.getByText('MCP · very long relationship verification tool name', { exact: true })).toBeVisible();
-    await expect(page.getByText('fixture inspection tool已完成。', { exact: true })).toBeVisible();
-    await expect(page.getByText('MCP · very long relationship verification tool name已完成。', { exact: true })).toBeVisible();
     await expect(page.getByRole('figure', { name: 'Chalkboard Scene：关系示意图' })).toBeVisible();
     await expect(page.getByRole('figure', { name: 'Chalkboard Scene：关系示意图' })).toContainText('AB = AC');
     await expect(page.getByText('先识别已知条件，再检查可以直接使用的关系。')).toHaveCount(0);
-    await page.getByText('查看结果', { exact: true }).first().click();
+
+    // Consecutive tool calls start collapsed in an OpenMAIC-style activity group.
+    const groupButton = page.getByRole('button', { name: /已完成 2 个步骤/ });
+    await expect(groupButton).toBeVisible();
+    await expect(groupButton).toHaveAttribute('aria-expanded', 'false');
+    await groupButton.click();
+    await expect(groupButton).toHaveAttribute('aria-expanded', 'true');
+
+    await expect(page.getByText('fixture inspection tool', { exact: true })).toBeVisible();
+    await expect(page.getByText('MCP · very long relationship verification tool name', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^fixture inspection tool/ }).click();
+    await expect(page.getByText('fixture inspection tool已完成。', { exact: true }).last()).toBeVisible();
     await expect(page.getByText('已识别三条已知关系。')).toBeVisible();
   } finally {
     await deleteConversation(page, conversationId);
