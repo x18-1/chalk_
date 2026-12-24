@@ -1,0 +1,47 @@
+{
+  "name": "@chalk/chalkboard-generation",
+  "version": "0.3.39",
+  "private": true,
+  "description": "Classroom generation pipeline contracts and prompt templates for Chalk (forked from OpenMAIC v1.7.0 @openmaic/generation@0.3.39, MIT).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@chalk/chalkboard-dsl": "workspace:*",
+    "@chalk/chalkboard-geometry": "workspace:*",
+    "es-module-lexer": "^2.0.0",
+    "jsonrepair": "^3.13.2",
+    "katex": "0.16.38",
+    "nanoid": "^5.1.6",
+    "parse5": "^8.0.1",
+    "partial-json": "^0.1.7",
+    "postcss": "^8.5.15",
+    "postcss-value-parser": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "typescript": "^5.7.3",
+    "vitest": "4.1.9"
+  }
+}

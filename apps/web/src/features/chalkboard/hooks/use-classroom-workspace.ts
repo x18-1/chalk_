@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { useRouter } from "next/navigation";
-import type { AdaptedClassroom } from "@chalk/chalkboard";
+import type { AdaptedClassroom } from "../playback";
 import {
   ApiRequestError,
   classroomErrorMessage,
@@ -31,7 +31,10 @@ type WorkspaceError = {
 type UseClassroomWorkspaceOptions = {
   requestedClassroomId: string | null;
   requestedDraftRunId: string | null;
+  artifactIdHint?: string | null;
   presentationBusyRef: MutableRefObject<boolean>;
+  onOpenClassroom?: (classroomId: string) => void;
+  onClassroomsLoaded?: (classrooms: SidebarClassroom[]) => void;
 };
 
 function toSidebarClassroom(classroom: ClassroomSummary): SidebarClassroom {
@@ -69,7 +72,10 @@ function draftDocumentSignature(run: ClassroomGenerationRun): string {
 export function useClassroomWorkspace({
   requestedClassroomId,
   requestedDraftRunId,
+  artifactIdHint,
   presentationBusyRef,
+  onOpenClassroom,
+  onClassroomsLoaded,
 }: UseClassroomWorkspaceOptions) {
   const router = useRouter();
   const [classroom, setClassroom] = useState<AdaptedClassroom | null>(null);
@@ -82,7 +88,10 @@ export function useClassroomWorkspace({
   const [classrooms, setClassrooms] = useState<SidebarClassroom[]>([]);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const classroomRef = useRef<AdaptedClassroom | null>(null);
+  const loadedArtifactIdRef = useRef<string | null>(null);
   const draftDocumentSignatureRef = useRef("");
+  const onClassroomsLoadedRef = useRef(onClassroomsLoaded);
+  onClassroomsLoadedRef.current = onClassroomsLoaded;
 
   useEffect(() => {
     classroomRef.current = classroom;
@@ -97,6 +106,7 @@ export function useClassroomWorkspace({
     setClassroom(null);
     setLearningSession(null);
     setGenerationRun(null);
+    loadedArtifactIdRef.current = null;
     draftDocumentSignatureRef.current = "";
 
     const schedule = (runId: string) => {
@@ -111,7 +121,11 @@ export function useClassroomWorkspace({
         if (nextRun.classroomId) setSelectedClassroomId(nextRun.classroomId);
         if (nextRun.stage === "outline") {
           const listed = await classroomsApi.list(controller.signal);
-          if (!cancelled) setClassrooms(listed.classrooms.map(toSidebarClassroom));
+          if (!cancelled) {
+            const nextClassrooms = listed.classrooms.map(toSidebarClassroom);
+            setClassrooms(nextClassrooms);
+            onClassroomsLoadedRef.current?.(nextClassrooms);
+          }
         }
         if (!nextRun.previewReady) {
           setLoading(false);
@@ -159,8 +173,37 @@ export function useClassroomWorkspace({
       try {
         const listed = await classroomsApi.list(controller.signal);
         if (cancelled) return;
-        setClassrooms(listed.classrooms.map(toSidebarClassroom));
+        const nextClassrooms = listed.classrooms.map(toSidebarClassroom);
+        setClassrooms(nextClassrooms);
+        onClassroomsLoadedRef.current?.(nextClassrooms);
 
+        // Prefer resolving by classroomId so we always pick the classroom's
+        // latest active generation run (never getting pinned to a superseded
+        // outline runId after outline confirmation creates a progressive run).
+        if (requestedClassroomId) {
+          const selected = listed.classrooms.find((candidate) => candidate.id === requestedClassroomId);
+          if (selected) {
+            setSelectedClassroomId(selected.id);
+            if (selected.generation) {
+              await refreshGeneration(selected.generation.runId);
+              return;
+            }
+            const loaded = await loadClassroomSession(selected, controller.signal);
+            if (cancelled) return;
+            loadedArtifactIdRef.current = selected.latestArtifact?.id ?? null;
+            classroomRef.current = loaded.classroom;
+            setClassroom(loaded.classroom);
+            setLearningSession(loaded.learningSession);
+            setCursorSaveStatus("saved");
+            setLoading(false);
+            return;
+          }
+          if (requestedDraftRunId) {
+            await refreshGeneration(requestedDraftRunId);
+            return;
+          }
+          throw new ApiRequestError(404, "没有找到这门课堂，它可能已被移除。", "CLASSROOM_NOT_FOUND");
+        }
         if (requestedDraftRunId) {
           await refreshGeneration(requestedDraftRunId);
           return;
@@ -168,9 +211,7 @@ export function useClassroomWorkspace({
         if (listed.classrooms.length === 0) {
           throw new ApiRequestError(404, "还没有可学习的课堂。", "CLASSROOMS_EMPTY");
         }
-        const selected = requestedClassroomId
-          ? listed.classrooms.find((candidate) => candidate.id === requestedClassroomId)
-          : listed.classrooms[0];
+        const selected = listed.classrooms[0];
         if (!selected) {
           throw new ApiRequestError(404, "没有找到这门课堂，它可能已被移除。", "CLASSROOM_NOT_FOUND");
         }
@@ -181,6 +222,8 @@ export function useClassroomWorkspace({
         }
         const loaded = await loadClassroomSession(selected, controller.signal);
         if (cancelled) return;
+        loadedArtifactIdRef.current = selected.latestArtifact?.id ?? null;
+        classroomRef.current = loaded.classroom;
         setClassroom(loaded.classroom);
         setLearningSession(loaded.learningSession);
         setCursorSaveStatus("saved");
@@ -204,6 +247,51 @@ export function useClassroomWorkspace({
     };
   }, [loadAttempt, presentationBusyRef, requestedClassroomId, requestedDraftRunId]);
 
+  // Live in-place artifact refresh: when the Chat agent adds or updates a scene
+  // via generate_classroom_scene, swap in the new immutable Artifact without
+  // clearing the stage or interrupting playback on an earlier scene.
+  useEffect(() => {
+    if (!requestedClassroomId || !artifactIdHint) return;
+    if (loadedArtifactIdRef.current === artifactIdHint) return;
+    if (!classroomRef.current) return;
+
+    let cancelled = false;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const listed = await classroomsApi.list(controller.signal);
+        if (cancelled) return;
+        const nextClassrooms = listed.classrooms.map(toSidebarClassroom);
+        setClassrooms(nextClassrooms);
+        onClassroomsLoadedRef.current?.(nextClassrooms);
+        const selected = listed.classrooms.find((candidate) => candidate.id === requestedClassroomId);
+        if (!selected?.latestArtifact) return;
+        const targetArtifactId = selected.latestArtifact.id;
+        if (loadedArtifactIdRef.current === targetArtifactId) return;
+
+        const loaded = await loadClassroomSession(selected, controller.signal);
+        if (cancelled) return;
+        const previous = classroomRef.current;
+        if (previous) {
+          restoreGrowingDraftCursor(previous, loaded.classroom);
+        }
+        loadedArtifactIdRef.current = targetArtifactId;
+        classroomRef.current = loaded.classroom;
+        setClassroom(loaded.classroom);
+        setLearningSession(loaded.learningSession);
+        setCursorSaveStatus("saved");
+        setError(null);
+      } catch {
+        // Non-fatal background sync: learner keeps watching the current artifact.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [artifactIdHint, requestedClassroomId]);
+
   const reload = useCallback(() => {
     setError(null);
     setLoadAttempt((value) => value + 1);
@@ -212,8 +300,12 @@ export function useClassroomWorkspace({
   const openClassroom = useCallback((classroomId: string) => {
     setError(null);
     setLoadAttempt((value) => value + 1);
+    if (onOpenClassroom) {
+      onOpenClassroom(classroomId);
+      return;
+    }
     router.push(`/chalkboard?id=${encodeURIComponent(classroomId)}`);
-  }, [router]);
+  }, [onOpenClassroom, router]);
 
   return {
     state: {

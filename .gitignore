@@ -28,6 +28,7 @@ build/
 .next/
 out/
 temp/
+/apps/web/public/vendor/interactive/
 *.tsbuildinfo
 test-results/
 playwright-report/

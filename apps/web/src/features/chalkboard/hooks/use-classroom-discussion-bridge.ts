@@ -14,15 +14,17 @@ import {
   applyLiveChalkboardCommand,
   projectScenePresentation,
   type Action,
-  type AdaptedClassroom,
-  type ChalkboardPlaybackController,
   type LiveChalkboardPresentationState,
-  type PlaybackExecutor,
   type RuntimeMode,
   type RuntimeSnapshot,
   type ScenePresentationState,
   type SceneView,
 } from "@chalk/chalkboard";
+import type {
+  AdaptedClassroom,
+  ChalkboardPlaybackController,
+  PlaybackExecutor,
+} from "../playback";
 import type { BrowserSpeechSettings } from "../../../api";
 import type { ClassroomSession } from "../lib/classroom-client";
 import { useClassroomDiscussion } from "./use-classroom-discussion";

@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyLiveChalkboardAction,
-  type PlaybackExecutor,
   type ScenePresentationState,
   type LiveChalkboardPresentationState,
 } from "@chalk/chalkboard";
+import type { PlaybackExecutor } from "../playback";
 
 import { postInteractiveMessage } from "../lib/interactive-html";
 import type { PlaybackSpeed } from "../components/playback-controls";

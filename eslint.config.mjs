@@ -21,6 +21,7 @@ export default defineConfig([
     'test-results/**',
     'apps/api/drizzle/meta/**',
     'apps/web/next-env.d.ts',
+    'apps/web/public/vendor/interactive/**',
   ]),
   {
     plugins: {

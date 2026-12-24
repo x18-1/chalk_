@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, CircleDashed, Eye, FileQuestion, ListVideo, TriangleAlert } from "lucide-react";
+import { ArrowLeft, CircleDashed, Eye, FileQuestion, ListVideo, PanelLeftClose, TriangleAlert } from "lucide-react";
 import type { SceneView } from "@chalk/chalkboard";
 
 import styles from "../chalkboard.module.css";
@@ -34,12 +34,14 @@ function SceneThumbnail({ scene }: { scene: SceneView }) {
   return <div className={styles.sceneInteractiveFallback}><ListVideo size={18} /><span>{scene.title}</span></div>;
 }
 
-export function SceneRail({ scenes, activeId, onSelect, draftSlots, onSelectDraftSlot }: {
+export function SceneRail({ scenes, activeId, onSelect, draftSlots, onSelectDraftSlot, embedded = false, onCollapse }: {
   scenes: readonly SceneView[];
   activeId: string | null;
   onSelect: (scene: SceneView) => void;
   draftSlots?: readonly DraftSceneSlot[];
   onSelectDraftSlot?: (slot: DraftSceneSlot) => void;
+  embedded?: boolean;
+  onCollapse?: () => void;
 }) {
   const slots = draftSlots?.length
     ? draftSlots
@@ -49,7 +51,19 @@ export function SceneRail({ scenes, activeId, onSelect, draftSlots, onSelectDraf
     <aside className={styles.sceneRail} aria-label="课程场景">
       <div className={styles.sceneRailBrand}>
         <span className={styles.sceneRailContext}>本课堂</span>
-        <Link className={styles.iconButton} href="/chat" aria-label="回到 Chat" title="回到 Chat"><ArrowLeft size={15} /></Link>
+        {embedded && onCollapse ? (
+          <button
+            className={styles.iconButton}
+            type="button"
+            aria-label="收起课程场景栏"
+            title="收起课程场景栏"
+            onClick={onCollapse}
+          >
+            <PanelLeftClose size={15} />
+          </button>
+        ) : (
+          <Link className={styles.iconButton} href="/chat" aria-label="回到 Chat" title="回到 Chat"><ArrowLeft size={15} /></Link>
+        )}
       </div>
       <div className={styles.sceneRailHeader}><span>课程场景</span><strong>{slots.length} 页</strong></div>
       <div className={styles.sceneList}>

@@ -12,6 +12,8 @@
     "test:unit": "vitest run"
   },
   "dependencies": {
+    "@chalk/chalkboard-dsl": "workspace:*",
+    "@chalk/chalkboard-geometry": "workspace:*",
     "zod": "4.4.3"
   },
   "devDependencies": {

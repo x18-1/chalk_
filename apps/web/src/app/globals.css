@@ -1,4 +1,8 @@
 @import "katex/dist/katex.min.css";
+/* Tailwind v4 without preflight so Chalk's Warm Learning Desk CSS Modules stay untouched. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "../../../packages/chalkboard-renderer/src/**/*.{ts,tsx}";
 
 :root {
   --chalk-canvas: #f7f4ef;

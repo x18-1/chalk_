@@ -1,0 +1,35 @@
+{
+  "name": "@chalk/chalkboard-dsl",
+  "version": "0.14.0",
+  "private": true,
+  "description": "Chalk slide & classroom DSL contract (forked from OpenMAIC v1.7.0 @openmaic/dsl@0.14.0, MIT).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schema/*": "./dist/schema/*"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node scripts/gen-schema.mjs",
+    "build:schema": "node scripts/gen-schema.mjs",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "ajv": "8.17.1",
+    "ts-json-schema-generator": "2.4.0",
+    "typescript": "^5.7.3",
+    "vitest": "4.1.9"
+  }
+}

@@ -4,29 +4,44 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/next.mjs dev",
-    "build": "node scripts/next.mjs build",
+    "dev": "pnpm --filter @chalk/chalkboard-renderer... --filter @chalk/chalkboard-generation... build && node ../../scripts/sync-interactive-assets.mjs && node scripts/next.mjs dev",
+    "build": "node ../../scripts/sync-interactive-assets.mjs && node scripts/next.mjs build",
     "start": "node scripts/next.mjs start",
+    "test:unit": "vitest run tests/unit",
     "typecheck": "node scripts/next.mjs typegen && tsc --noEmit"
   },
   "dependencies": {
     "@chalk/chalkboard": "workspace:*",
+    "@chalk/chalkboard-dsl": "workspace:*",
+    "@chalk/chalkboard-generation": "workspace:*",
+    "@chalk/chalkboard-geometry": "workspace:*",
+    "@chalk/chalkboard-renderer": "workspace:*",
     "@fontsource-variable/noto-sans-sc": "^5.1.1",
     "dompurify": "3.4.14",
+    "echarts": "6.0.0",
     "katex": "0.18.4",
     "lucide-react": "^0.468.0",
+    "motion": "12.35.2",
     "next": "^15.1.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "10.1.0",
     "rehype-katex": "7.0.1",
     "remark-gfm": "4.0.1",
-    "remark-math": "6.0.0"
+    "remark-math": "6.0.0",
+    "shiki": "3.23.0"
   },
   "devDependencies": {
+    "@tailwindcss/browser": "4.1.18",
+    "@tailwindcss/postcss": "4.2.1",
     "@types/node": "^22.10.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "typescript": "^5.7.3"
+    "chart.js": "4.4.8",
+    "interactive-katex": "npm:katex@0.16.38",
+    "tailwindcss": "4.2.1",
+    "three": "0.160.0",
+    "typescript": "^5.7.3",
+    "vitest": "4.1.9"
   }
 }

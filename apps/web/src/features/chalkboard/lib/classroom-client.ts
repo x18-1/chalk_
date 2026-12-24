@@ -1,13 +1,13 @@
 "use client";
 
+import type { RuntimeSnapshot } from "@chalk/chalkboard";
 import {
   adaptOpenMaicClassroomResponse,
   clearCursorSnapshot,
   loadCursorSnapshot,
   type AdaptedClassroom,
   type CursorSnapshotStore,
-  type RuntimeSnapshot,
-} from "@chalk/chalkboard";
+} from "../playback";
 import {
   ApiRequestError,
   classroomsApi,

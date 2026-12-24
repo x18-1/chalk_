@@ -17,11 +17,13 @@ import {
   X,
 } from "lucide-react";
 import {
-  ChalkboardPlaybackController,
   projectScenePresentation,
-  type RuntimeCommandResult,
+  type Action,
 } from "@chalk/chalkboard";
-import type { Action } from "@chalk/chalkboard";
+import {
+  ChalkboardPlaybackController,
+  type RuntimeCommandResult,
+} from "../playback";
 import { NotesPanel as MigratedNotesPanel } from "./notes-panel";
 import { PlaybackControls, type PlaybackSpeed } from "./playback-controls";
 import { LiveChalkboardSurface } from "./live-chalkboard-surface";

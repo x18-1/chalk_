@@ -8,13 +8,13 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from "react";
+import { projectScenePresentation } from "@chalk/chalkboard";
 import {
   ChalkboardPlaybackController,
-  projectScenePresentation,
   type AdaptedClassroom,
   type PlaybackExecutor,
   type RuntimeCommandResult,
-} from "@chalk/chalkboard";
+} from "../playback";
 import type { ClassroomSession } from "../lib/classroom-client";
 import { saveClassroomCursor } from "../lib/classroom-client";
 import type { CursorSaveStatus } from "./use-classroom-workspace";

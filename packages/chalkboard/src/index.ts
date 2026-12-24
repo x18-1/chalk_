@@ -1,5 +1,6 @@
-// Chalkboard owns the reusable lesson model, playback runtime, rendering, and interactions.
-// The implementation will be migrated from OpenMAIC and extended with Chalk teaching semantics.
+// Chalkboard owns cross-app lesson contracts, validation, package normalization,
+// and deterministic presentation/whiteboard state projections.
+// Interactive browser playback runtime & action execution live in apps/web.
 export {
   ActionSchema,
   SceneContentSchema,
@@ -10,41 +11,34 @@ export {
   parseStageDocument,
   validateStageDocument,
 } from './schema';
-export type { Action, CanvasElement, QuizQuestion, Scene, SceneType, SlideContent, Stage, StageDocument } from './schema';
+export type {
+  Action,
+  CanvasElement,
+  QuizQuestion,
+  Scene,
+  SceneType,
+  SlideContent,
+  Stage,
+  StageDocument,
+} from './schema';
 export { classroomPackageMediaReferences, normalizeClassroomPackageManifest } from './import/classroom-package';
 export type { ClassroomPackageManifest, ClassroomPackageOptions } from './import/classroom-package';
-export { ChalkboardRuntime, createChalkboardRuntime } from './runtime';
-export type {
-  RuntimeCommandResult,
-  RuntimeError,
-  RuntimeMode,
-  RuntimeSnapshot,
-  RuntimeState,
-} from './runtime';
-export { ChalkboardPlaybackController } from './playback';
-export type {
-  PlaybackActionStatus,
-  PlaybackControllerOptions,
-  PlaybackExecutor,
-  PlaybackState,
-} from './playback';
 export {
   CursorSnapshotSchema,
-  clearCursor,
-  clearCursorSnapshot,
-  loadCursor,
-  loadCursorSnapshot,
-  saveCursor,
-  saveCursorSnapshot,
+  createInitialCursor,
+  validateCursorForDocument,
 } from './cursor';
-export type { CursorSnapshotStore } from './cursor.js';
+export type {
+  CursorValidationResult,
+  RuntimeMode,
+  RuntimeSnapshot,
+} from './cursor';
 export {
-  adaptOpenMaicClassroomResponse,
-  executeAction,
   normalizeClassroomDocument,
-  toActionEffect,
+  participantsFromClassroom,
   toSceneView,
-} from './adapter';
+} from './document';
+export type { ClassroomParticipant, SceneView } from './document';
 export {
   applyLiveChalkboardAction,
   emptyScenePresentation,
@@ -62,10 +56,47 @@ export {
   replayLiveChalkboardActions,
 } from './live-chalkboard';
 export type { LiveChalkboardAction, LiveChalkboardRejection } from './live-chalkboard';
+export {
+  AUTOMATED_EDIT_LIMITS,
+  ELEMENT_DEFAULTS,
+  ELEMENT_EDIT_RANGES,
+  ElementTypes,
+  INPUT_PATH_LIMITS,
+  RENDER_PATH_LIMITS,
+  SAFE_MATH_MAX_EXPAND,
+  liveChalkboardActionToElement,
+  normalizeSlideCanvas,
+  safeKatexOptions,
+  sanitizeGeneratedSlideElements,
+  shapeToTextFallback,
+  validateCanvasElementsForWrite,
+  validateShapeGeometry,
+  validateSvgPath,
+} from './slide-dsl';
 export type {
-  ActionEffect,
-  ActionExecutionResult,
-  ActionExecutor,
-  AdaptedClassroom,
-  SceneView,
-} from './adapter';
+  CanvasElementValidationIssue,
+  ChartData,
+  ChartType,
+  CodeLine,
+  GeometryError,
+  LinePoint,
+  LineStyleType,
+  NormalizeSlideCanvasOptions,
+  PPTChartElement,
+  PPTCodeElement,
+  PPTElement,
+  PPTElementOutline,
+  PPTImageElement,
+  PPTLatexElement,
+  PPTLineElement,
+  PPTShapeElement,
+  PPTTableElement,
+  PPTTextElement,
+  PPTVideoElement,
+  PathLimits,
+  PathValidation,
+  Slide,
+  SlideBackground,
+  SlideTheme,
+  TableCell,
+} from './slide-dsl';

@@ -1,4 +1,4 @@
-import { adaptOpenMaicClassroomResponse, type AdaptedClassroom } from "@chalk/chalkboard";
+import { adaptOpenMaicClassroomResponse, type AdaptedClassroom } from "../playback";
 
 import type { ClassroomGenerationRun } from "../../../api";
 

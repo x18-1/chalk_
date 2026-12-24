@@ -9,11 +9,11 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from "react";
-import {
-  type AdaptedClassroom,
-  type ChalkboardPlaybackController,
-  type RuntimeCommandResult,
-} from "@chalk/chalkboard";
+import type {
+  AdaptedClassroom,
+  ChalkboardPlaybackController,
+  RuntimeCommandResult,
+} from "../playback";
 import type { DraftSceneSlot } from "../lib/draft-classroom";
 
 type PendingSceneNavigation = {

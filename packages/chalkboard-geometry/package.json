@@ -1,0 +1,35 @@
+{
+  "name": "@chalk/chalkboard-geometry",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Pure SVG path and shape geometry validation for Chalk (forked from OpenMAIC v1.7.0 @openmaic/geometry@0.1.1, MIT).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@chalk/chalkboard-dsl": "workspace:*",
+    "entities": "^6.0.0",
+    "svg-pathdata": "^8.0.0",
+    "tinycolor2": "^1.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/tinycolor2": "^1.4.6",
+    "typescript": "^5.7.3",
+    "vitest": "4.1.9"
+  },
+  "license": "MIT"
+}

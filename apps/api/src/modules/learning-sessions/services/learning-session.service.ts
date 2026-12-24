@@ -1,6 +1,6 @@
 import {
-  createChalkboardRuntime,
-  CursorSnapshotSchema,
+  createInitialCursor,
+  validateCursorForDocument,
   type RuntimeSnapshot,
 } from '@chalk/chalkboard';
 
@@ -20,7 +20,7 @@ export class LearningSessionService {
       classroomId,
       artifactId,
       initialCursor(document) {
-        return createChalkboardRuntime(document).getSnapshot();
+        return createInitialCursor(document);
       },
     });
     return { learningSession: projectLearningSession(result.row), created: result.created };
@@ -60,19 +60,7 @@ export class LearningSessionService {
 }
 
 function isCursorValidForArtifact(cursor: RuntimeSnapshot, document: unknown) {
-  const parsed = CursorSnapshotSchema.safeParse(cursor);
-  if (!parsed.success) return false;
-  if (cursor.completed !== (cursor.mode === 'completed')) return false;
-  const runtime = createChalkboardRuntime(document);
-  const restored = runtime.restore(parsed.data);
-  if (!restored.ok) return false;
-  const normalized = runtime.getSnapshot();
-  return normalized.stageId === cursor.stageId
-    && normalized.sceneId === cursor.sceneId
-    && normalized.sceneIndex === cursor.sceneIndex
-    && normalized.actionIndex === cursor.actionIndex
-    && normalized.mode === cursor.mode
-    && normalized.completed === cursor.completed;
+  return validateCursorForDocument(cursor, document).ok;
 }
 
 function projectLearningSession(row: typeof import('../../../db/schema').classroomLearningSessions.$inferSelect) {

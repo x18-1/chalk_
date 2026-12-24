@@ -39,6 +39,7 @@ type ClassroomGenerationControlProps = {
   onCreated?(classroomId: string): void;
   onPublished(classroomId: string): void;
   onPreviewReady?(runId: string): void;
+  onRunUpdated?(run: ClassroomGenerationRun): void;
 };
 
 type ClassroomOutline = NonNullable<ClassroomGenerationRun["outline"]>;
@@ -52,6 +53,7 @@ export function ClassroomGenerationControl({
   onCreated,
   onPublished,
   onPreviewReady,
+  onRunUpdated,
 }: ClassroomGenerationControlProps) {
   const requirementsRef = useRef<HTMLTextAreaElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -84,7 +86,7 @@ export function ClassroomGenerationControl({
   const triggerLabel = "生成课堂";
   const displayOutline = editableOutline ?? run?.outline ?? streamedOutline;
 
-  const confirmOutline = useCallback(async (outline = editableOutline) => {
+  const confirmOutline = useCallback(async (outline = editableOutline ?? displayOutline) => {
     if (!run || run.stage !== "outline" || !outline || !run.candidateVersion || confirmingRunId.current === run.id) return;
     confirmingRunId.current = run.id;
     setBusy(true);
@@ -98,6 +100,7 @@ export function ClassroomGenerationControl({
         outline: normalizeOutline(outline),
       });
       setRun(result.generationRun);
+      onRunUpdated?.(result.generationRun);
       setReviewOpen(false);
     } catch (error) {
       confirmingRunId.current = null;
@@ -105,7 +108,7 @@ export function ClassroomGenerationControl({
     } finally {
       setBusy(false);
     }
-  }, [editableOutline, run]);
+  }, [displayOutline, editableOutline, onRunUpdated, run]);
 
   useEffect(() => {
     if (!resumeRunId) return;
@@ -356,10 +359,10 @@ export function ClassroomGenerationControl({
           {busy ? <LoaderCircle className={styles.importSpinner} size={15} /> : <Square size={13} />}
           {run.cancelRequested ? "正在停止…" : "停止生成"}
         </button> : null}
-        {run.stage === "outline" && run.status === "completed" && !reviewOpen ? <button type="button" onClick={() => setReviewOpen(true)}>
-          <Eye size={15} />审阅大纲
+        {run.stage === "outline" && run.status === "completed" ? <button type="button" onClick={() => setReviewOpen((open) => !open)}>
+          <Eye size={15} />{reviewOpen ? "收起编辑" : "审阅大纲"}
         </button> : null}
-        {run.stage === "outline" && run.status === "completed" && reviewOpen ? <button
+        {run.stage === "outline" && run.status === "completed" ? <button
           className={styles.generationPrimary}
           type="button"
           disabled={busy || displayOutline.outlines.length === 0 || displayOutline.outlines.some((scene) => !scene.title.trim())}
