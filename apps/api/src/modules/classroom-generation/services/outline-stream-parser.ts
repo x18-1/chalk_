@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { sanitizeProceduralSkillOutline, type SceneOutline as GenerationSceneOutline } from '@chalk/chalkboard-generation';
+
 import { ApiError } from '../../../http/errors';
 import {
   classroomOutlineSchema,
@@ -95,9 +97,10 @@ export class OutlineStreamParser {
     if (value && typeof value === 'object' && !Array.isArray(value) && (value as { type?: unknown }).type === 'pbl') {
       throw new ApiError(422, 'PBL scenes are outside Chalkboard V3', 'CLASSROOM_OUTLINE_TYPE_UNSUPPORTED');
     }
-    const record = value && typeof value === 'object' && !Array.isArray(value)
+    const rawRecord = value && typeof value === 'object' && !Array.isArray(value)
       ? value as Record<string, unknown>
       : {};
+    const record = normalizeSdkOutlineCompatibility(rawRecord);
     const candidateId = typeof record.id === 'string' && record.id.trim() && !this.usedOutlineIds.has(record.id)
       ? record.id
       : randomUUID();
@@ -135,6 +138,38 @@ export class OutlineStreamParser {
       streamBytes: Buffer.byteLength(this.buffer, 'utf8'),
     };
   }
+}
+
+function normalizeSdkOutlineCompatibility(record: Record<string, unknown>): Record<string, unknown> {
+  let next: Record<string, unknown> = record;
+
+  if (next.widgetType === 'procedural-skill') {
+    next = sanitizeProceduralSkillOutline(next as unknown as GenerationSceneOutline) as unknown as Record<string, unknown>;
+  }
+
+  if (next.quizConfig && typeof next.quizConfig === 'object' && !Array.isArray(next.quizConfig)) {
+    const quizConfig = next.quizConfig as Record<string, unknown>;
+    if (Array.isArray(quizConfig.questionTypes)) {
+      const seen = new Set<unknown>();
+      const normalizedTypes: unknown[] = [];
+      for (const rawType of quizConfig.questionTypes) {
+        const mapped = rawType === 'short_answer' ? 'text' : rawType;
+        if (!seen.has(mapped)) {
+          seen.add(mapped);
+          normalizedTypes.push(mapped);
+        }
+      }
+      next = {
+        ...next,
+        quizConfig: {
+          ...quizConfig,
+          questionTypes: normalizedTypes,
+        },
+      };
+    }
+  }
+
+  return next;
 }
 
 function extractLanguageDirective(buffer: string) {

@@ -67,7 +67,7 @@ export class RunControl {
     private readonly hooks: readonly RuntimeHooks[] = [],
   ) {
     this.limits = {
-      maxTurns: 32, maxDurationMs: 600_000, maxRepeatedToolTurns: 3, maxModelRetries: 1, ...limits,
+      maxTurns: 32, maxDurationMs: 1_800_000, maxRepeatedToolTurns: 3, maxModelRetries: 1, ...limits,
     };
     for (const [key, value] of Object.entries(this.limits)) {
       if (!Number.isSafeInteger(value) || value < (key === "maxModelRetries" ? 0 : 1) ||

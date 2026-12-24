@@ -143,4 +143,10 @@ describe("run controls", () => {
     expect(order).toEqual(["begin", "1", "2", "completed"]);
     expect(traces.getSpans().find((s) => s.name === "chalk.agent.run")?.attributes.turns).toBe(2);
   });
+
+  it("allows long multi-page authoring runs with a 30-minute default budget", async () => {
+    const { RunControl } = await import("../../src/runtime/run-control.js");
+    const control = new RunControl("session-budget-test");
+    expect(control.limits.maxDurationMs).toBe(1_800_000);
+  });
 });

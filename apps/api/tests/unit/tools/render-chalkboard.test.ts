@@ -100,4 +100,28 @@ describe('render_chalkboard tool feature', () => {
       analysis: '根据定义可知。',
     })]);
   });
+
+  it('rejects elements with out-of-range opacity or malformed explicit SVG paths', async () => {
+    const tool = createRenderChalkboardTool();
+
+    await expect(tool.execute({
+      title: '非法透明度',
+      content: {
+        type: 'slide',
+        canvas: {
+          elements: [{ type: 'text', left: 10, top: 10, width: 100, height: 40, content: 'hello', opacity: 1.5 }],
+        },
+      },
+    }, {} as never)).rejects.toThrow(/opacity/i);
+
+    await expect(tool.execute({
+      title: '非法图形路径',
+      content: {
+        type: 'slide',
+        canvas: {
+          elements: [{ type: 'shape', left: 10, top: 10, width: 80, height: 80, viewBox: [80, 80], path: 'L 40 40 Z' }],
+        },
+      },
+    }, {} as never)).rejects.toThrow(/moveto|path/i);
+  });
 });

@@ -1,5 +1,6 @@
 import { realpath } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { McpManager, SkillRegistry, SkillRegistryError, skillManifest, SUBAGENT_TOOL_SUMMARY, type SkillSummary, type VirtualSkill } from '@chalk/agent-harness';
 
@@ -13,7 +14,18 @@ import {
 } from '../db/dal';
 import { MemoryService } from '../modules/memory/services/memory.service';
 import { decrypt } from '../security/credential-encryption';
-import { createBuiltinToolRegistry, type KnowledgeBaseQueryer } from './builtin-tools';
+import {
+  createBuiltinToolRegistry,
+  type ClassroomToolAdapter,
+  type KnowledgeBaseQueryer,
+} from './builtin-tools';
+import { askUserToolSummary } from './tools/ask-user';
+import {
+  createClassroomToolSummary,
+  generateClassroomSceneToolSummary,
+  startClassroomGenerationToolSummary,
+  openClassroomToolSummary,
+} from './tools/classroom';
 import { knowledgeBaseSearchToolSummary } from './tools/knowledge-base-search';
 import { createUploadedFileResourceAdapterFromDatabase } from './tools/read/uploaded-file-reader';
 import { createResourceReader } from './tools/read/read-resource';
@@ -64,9 +76,14 @@ async function skillSources() {
     .split(':')
     .map((path) => path.trim())
     .filter(Boolean);
+  const moduleDir = dirname(fileURLToPath(import.meta.url));
   const builtinRoots = (await Promise.all([
     realpath(resolve(process.cwd(), 'skills')).catch(() => undefined),
     realpath(resolve(process.cwd(), 'apps/api/skills')).catch(() => undefined),
+    // Resolve relative to both src/agent/user-tools.ts and bundled dist/server.js
+    // so builtin skills load even when the API starts outside the repo directory.
+    realpath(resolve(moduleDir, '../../skills')).catch(() => undefined),
+    realpath(resolve(moduleDir, '../skills')).catch(() => undefined),
   ])).filter((root): root is string => Boolean(root));
   const sourcePaths: Array<{ path: string; id: string; label: string; trusted: boolean; scope?: 'builtin' | 'user' }> = [
     ...builtinRoots.map((path) => ({ path, id: `builtin-${path}`, label: 'Chalk builtin skills', trusted: true, scope: 'builtin' as const })),
@@ -158,18 +175,23 @@ export async function runtimeSkills(userId: string) {
   return { enabled, resolveSkill, manifest: skillManifest(catalog, enabled) };
 }
 
-export type ToolMount = { knowledgeBaseId?: string; knowledgeBaseQueryer?: KnowledgeBaseQueryer };
+export type ToolMount = {
+  knowledgeBaseId?: string;
+  knowledgeBaseQueryer?: KnowledgeBaseQueryer;
+  classroomToolAdapter?: ClassroomToolAdapter;
+};
 
 // Share the owner's visible tool set between settings and actual Agent runs.
 export async function loadUserTools(userId: string, mcp: McpManager, options: ToolMount = {}) {
   const skills = await runtimeSkills(userId);
   await registerUserMcpServers(mcp, userId);
-  const { knowledgeBaseId, knowledgeBaseQueryer } = options;
+  const { knowledgeBaseId, knowledgeBaseQueryer, classroomToolAdapter } = options;
   const conversations = createConversationsDal(getDb());
   const readCursorSecret = process.env.CREDENTIAL_ENCRYPTION_KEY;
   const memory = new MemoryService(getDb());
   const registry = createBuiltinToolRegistry({
     ...(knowledgeBaseId && knowledgeBaseQueryer ? { knowledgeBaseQueryer, knowledgeBaseId, ownerId: userId } : {}),
+    ...(classroomToolAdapter ? { classroomToolAdapter } : {}),
     memory,
     conversationTitleUpdater: {
       async update(input) {
@@ -204,7 +226,16 @@ export async function listRuntimeTools(userId: string) {
     // runtime creation time. Still advertise its stable summary here so the
     // settings catalog can display and persist the user's enabled/disabled
     // preference before a knowledge base is mounted.
-    return [...registry.list(), knowledgeBaseSearchToolSummary, SUBAGENT_TOOL_SUMMARY];
+    return [
+      ...registry.list(),
+      askUserToolSummary,
+      createClassroomToolSummary,
+      generateClassroomSceneToolSummary,
+      startClassroomGenerationToolSummary,
+      openClassroomToolSummary,
+      knowledgeBaseSearchToolSummary,
+      SUBAGENT_TOOL_SUMMARY,
+    ];
   } finally {
     await mcp.close();
   }

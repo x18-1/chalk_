@@ -25,7 +25,7 @@ const DEFAULT_WORKER_OPTIONS = {
 
 export class ClassroomGenerationWorker {
   private readonly workerId = randomUUID();
-  private readonly options: Required<Omit<ClassroomGenerationWorkerOptions, 'onError'>>;
+  private readonly options: Required<Omit<ClassroomGenerationWorkerOptions, 'onError' | 'maxSceneAttempts'>>;
   private readonly onError: (error: unknown) => void;
   private readonly active = new Map<string, { controller: AbortController; task: Promise<void> }>();
   private timer: NodeJS.Timeout | undefined;

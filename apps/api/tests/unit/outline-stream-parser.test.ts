@@ -92,6 +92,49 @@ describe('OutlineStreamParser', () => {
       expect(JSON.stringify((error as OutlineValidationError).diagnostic)).not.toContain('测试');
     }
   });
+
+  it('normalizes @openmaic/generation short_answer quiz types and procedural-skill fallback', () => {
+    const parser = new OutlineStreamParser(undefined);
+    parser.push(JSON.stringify({
+      languageDirective: 'Teach in English.',
+      courseTitle: 'Photosynthesis',
+      outlines: [
+        {
+          id: 'scene_1',
+          type: 'quiz',
+          title: 'Concept Check',
+          description: 'Check comprehension.',
+          keyPoints: ['Chlorophyll', 'Glucose'],
+          order: 1,
+          quizConfig: {
+            questionCount: 2,
+            difficulty: 'easy',
+            questionTypes: ['single', 'short_answer', 'text'],
+          },
+        },
+        {
+          id: 'scene_2',
+          type: 'interactive',
+          title: 'Lab Procedure',
+          description: 'Walk through the lab steps.',
+          keyPoints: ['Prepare leaf'],
+          order: 2,
+          widgetType: 'procedural-skill',
+          widgetOutline: {
+            concept: 'Starch test',
+            procedureType: 'lab',
+            steps: ['Boil leaf'],
+          },
+        },
+      ],
+    }));
+
+    const outline = parser.finish();
+    expect(outline.outlines[0]?.quizConfig?.questionTypes).toEqual(['single', 'text']);
+    expect(outline.outlines[1]?.type).toBe('interactive');
+    expect(outline.outlines[1]?.widgetType).toBe('diagram');
+    expect(outline.outlines[1]?.widgetOutline).not.toHaveProperty('procedureType');
+  });
 });
 
 function expectApiError(action: () => unknown, code: string) {

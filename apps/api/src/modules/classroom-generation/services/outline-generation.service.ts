@@ -1,5 +1,5 @@
 import { ApiError } from '../../../http/errors';
-import { PROMPT_IDS, buildPrompt } from '../../../prompts';
+import { getSupportedVideoAspectRatios } from '../../../providers/media-validation';
 import {
   type ClassroomDraftContext,
 } from '../schemas';
@@ -9,6 +9,7 @@ import {
   type GenerationClaimContext,
   streamWithAbort,
 } from './classroom-generation.types';
+import { buildClassroomOutlinePrompt } from './generation-sdk-prompts';
 import { OutlineStreamParser, OutlineValidationError, type OutlineGenerationDiagnostic } from './outline-stream-parser';
 
 const MAX_STREAM_ATTEMPTS = 3;
@@ -21,7 +22,7 @@ export class OutlineGenerationService {
 
   getPromptMetadata(requirements: string, context: unknown) {
     const prompt = outlinePrompt(requirements, asDraftContext(context));
-    return { id: PROMPT_IDS.CLASSROOM_OUTLINE, revision: prompt.revision };
+    return { id: prompt.id, revision: prompt.revision };
   }
 
   async processClaim(context: GenerationClaimContext) {
@@ -179,18 +180,17 @@ function asDraftContext(value: unknown): ClassroomDraftContext {
 }
 
 function outlinePrompt(requirements: string, context: ClassroomDraftContext) {
-  const imageEnabled = Boolean(context.media?.image);
-  const videoEnabled = Boolean(context.media?.video);
-  return buildPrompt(PROMPT_IDS.CLASSROOM_OUTLINE, {
+  const imageGenerationEnabled = Boolean(context.media?.image);
+  const videoConfig = context.media?.video;
+  const videoGenerationEnabled = Boolean(videoConfig);
+  const videoAspectRatios = videoConfig
+    ? getSupportedVideoAspectRatios(videoConfig.providerId, videoConfig.model)
+    : undefined;
+  return buildClassroomOutlinePrompt({
     requirement: requirements,
-    pdfContent: context.sourceText || 'None',
-    availableImages: 'No images available',
-    researchContext: 'None',
-    teacherContext: '',
-    userProfile: '',
-    hasSourceImages: false,
-    imageEnabled,
-    videoEnabled,
-    mediaEnabled: imageEnabled || videoEnabled,
+    sourceText: context.sourceText,
+    imageGenerationEnabled,
+    videoGenerationEnabled,
+    videoAspectRatios,
   });
 }

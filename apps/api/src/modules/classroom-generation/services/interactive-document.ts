@@ -1,3 +1,5 @@
+import { postProcessInteractiveHtml } from '@chalk/chalkboard-generation';
+
 const MAX_INTERACTIVE_HTML_BYTES = 2 * 1024 * 1024;
 const REQUIRED_WIDGET_MESSAGES = [
   'SET_WIDGET_STATE',
@@ -146,45 +148,6 @@ function extractHtml(response: string) {
   }
   const codeBlock = response.match(/```(?:html)?\s*([\s\S]*?)```/i)?.[1]?.trim();
   return codeBlock && /^(?:<!doctype\s+html|<html\b)/i.test(codeBlock) ? codeBlock : null;
-}
-
-function postProcessInteractiveHtml(html: string) {
-  const scripts: string[] = [];
-  let processed = html.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, (script) => {
-    scripts.push(script);
-    return `__CHALK_SCRIPT_${scripts.length - 1}__`;
-  });
-  processed = processed
-    .replace(/\$\$([^$]+)\$\$/g, '\\[$1\\]')
-    .replace(/\$([^$\n]+?)\$/g, '\\($1\\)')
-    .replace(/__CHALK_SCRIPT_(\d+)__/g, (placeholder, index) => scripts[Number(index)] ?? placeholder);
-  if (/katex/i.test(processed)) return processed;
-
-  const assets = `
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-<script>
-document.addEventListener("DOMContentLoaded", function () {
-  if (typeof renderMathInElement !== "function") return;
-  renderMathInElement(document.body, {
-    delimiters: [
-      { left: "\\\\[", right: "\\\\]", display: true },
-      { left: "\\\\(", right: "\\\\)", display: false },
-      { left: "$$", right: "$$", display: true },
-      { left: "$", right: "$", display: false }
-    ],
-    throwOnError: false,
-    strict: false,
-    trust: true
-  });
-});
-</script>`;
-  const headEnd = processed.search(/<\/head>/i);
-  if (headEnd >= 0) return `${processed.slice(0, headEnd)}${assets}\n${processed.slice(headEnd)}`;
-  const bodyEnd = processed.search(/<\/body>/i);
-  if (bodyEnd >= 0) return `${processed.slice(0, bodyEnd)}${assets}\n${processed.slice(bodyEnd)}`;
-  return `${processed}${assets}`;
 }
 
 const ATTRIBUTE_PATTERN = /([a-zA-Z_:][\w:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`=]+)))?/g;

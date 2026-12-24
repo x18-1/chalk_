@@ -27,6 +27,7 @@ import { readUploadedObject } from '../../../storage/s3';
 import { PROMPT_IDS, buildPrompt } from '../../../prompts';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { KnowledgeBaseQueryer } from '../../../agent/tools/knowledge-base-search';
+import type { ClassroomToolAdapter } from '../../../agent/tools/classroom';
 
 export type ChatStreamInput = {
   requestId?: string;
@@ -70,6 +71,7 @@ function boundedMessagePayload(message: unknown) {
 type ChatServiceOptions = {
   memory?: MemoryService;
   knowledgeBaseQueryer?: KnowledgeBaseQueryer;
+  classroomToolAdapter?: ClassroomToolAdapter;
 };
 
 export class ChatService {
@@ -254,6 +256,7 @@ export class ChatService {
       entry = await getOrCreateRuntime(userId, conversation, input.model, {
         ...(input.knowledgeBaseId ? { knowledgeBaseId: input.knowledgeBaseId } : {}),
         ...(this.options.knowledgeBaseQueryer ? { knowledgeBaseQueryer: this.options.knowledgeBaseQueryer } : {}),
+        ...(this.options.classroomToolAdapter ? { classroomToolAdapter: this.options.classroomToolAdapter } : {}),
       });
     } catch (error) {
       if (error instanceof UnsupportedThinkingLevelError) {

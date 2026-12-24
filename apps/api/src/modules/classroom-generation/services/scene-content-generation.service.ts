@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { sanitizeGeneratedSlideElements } from '@chalk/chalkboard';
+import {
+  generateSceneContent,
+  type AgentInfo,
+  type GeneratedSlideContent,
+  type SceneOutline as SdkSceneOutline,
+} from '@chalk/chalkboard-generation';
 
 import { ApiError } from '../../../http/errors';
-import { PROMPT_IDS, buildPrompt } from '../../../prompts';
 import {
   classroomOutlineSchema,
   quizGenerationResultSchema,
@@ -16,14 +22,24 @@ import {
 } from './classroom-generation.types';
 import { LeaseLostError } from './classroom-generation.worker-errors';
 import { parseGeneratedJson } from './generated-json';
+import {
+  GENERATION_PROMPT_IDS,
+  buildSdkPrompt,
+  interactiveThreeUrls,
+} from './generation-sdk-prompts';
 import { InteractiveDocumentError, parseInteractiveDocument } from './interactive-document';
 import { normalizeInteractiveOutlines } from './interactive-outline';
 
 export class SceneContentGenerationService {
+  private readonly maxSceneAttempts: number;
+
   constructor(
     private readonly generation: ClassroomGenerationDal,
     private readonly model: ClassroomGenerationModel,
-  ) {}
+    options: { maxSceneAttempts?: number } = {},
+  ) {
+    this.maxSceneAttempts = Math.max(1, options.maxSceneAttempts ?? 2);
+  }
 
   async createRun(userId: string, outlineRunId: string) {
     const source = await this.generation.get(userId, outlineRunId);
@@ -100,24 +116,19 @@ export class SceneContentGenerationService {
     });
     if (!started) throw new LeaseLostError();
     try {
-      const generated = await generateWithAbort(this.model, context.userId, {
-        system: prompt.system,
-        user: prompt.user,
+      const generated = await generateSceneContentForOutline(this.model, context.userId, {
+        outline,
+        languageDirective: course.languageDirective,
         signal: context.signal,
-        maxRetries: 0,
-        timeoutMs: 300_000,
+        maxAttempts: this.maxSceneAttempts,
       });
       context.signal.throwIfAborted();
-      if (generated.stopReason === 'length') {
-        throw new SceneContentError(truncatedContentErrorCode(outline.type));
-      }
-      const content = parseSceneContent(outline, generated.text);
       const saved = await this.generation.completeScene(context.userId, {
         runId: context.runId,
         draftId: context.draft.id,
         sceneId: scene.id,
         workerId: context.workerId,
-        content,
+        content: generated.content,
         modelProviderId: generated.providerId,
         modelId: generated.modelId,
       });
@@ -146,6 +157,132 @@ export class SceneContentError extends Error {
   }
 }
 
+export async function generateSceneContentForOutline(
+  model: ClassroomGenerationModel,
+  userId: string,
+  input: {
+    outline: ClassroomOutline['outlines'][number];
+    languageDirective: string;
+    design?: string;
+    agents?: AgentInfo[];
+    editDirective?: string;
+    baselineContent?: GeneratedSlideContent;
+    signal: AbortSignal;
+    maxAttempts?: number;
+    timeoutMs?: number;
+  },
+) {
+  const prompt = scenePrompt(input.outline, input.languageDirective);
+  if (!prompt) throw new SceneContentError('CLASSROOM_SCENE_CONTENT_UNSUPPORTED');
+  const maxAttempts = Math.max(1, input.maxAttempts ?? 2);
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    input.signal.throwIfAborted();
+    try {
+      if (input.outline.type === 'slide') {
+        let providerId = '';
+        let modelId = '';
+        let rawSlideText = '';
+        const sdkOutline: SdkSceneOutline = {
+          id: input.outline.id,
+          type: 'slide',
+          title: input.outline.title,
+          description: input.outline.description,
+          keyPoints: input.outline.keyPoints,
+          order: input.outline.order,
+          ...(input.design?.trim() ? { design: input.design.trim() } : {}),
+          ...(input.outline.mediaGenerations?.length
+            ? {
+                mediaGenerations: input.outline.mediaGenerations.map((media) => ({
+                  type: media.type,
+                  prompt: media.prompt,
+                  elementId: media.elementId,
+                  ...(media.style ? { style: media.style } : {}),
+                  ...(media.aspectRatio === '16:9' ||
+                  media.aspectRatio === '4:3' ||
+                  media.aspectRatio === '1:1' ||
+                  media.aspectRatio === '9:16'
+                    ? { aspectRatio: media.aspectRatio }
+                    : {}),
+                })),
+              }
+            : {}),
+        };
+        const sdkResult = await generateSceneContent(
+          sdkOutline,
+          async (systemPrompt, userPrompt) => {
+            const generated = await generateWithAbort(model, userId, {
+              system: systemPrompt,
+              user: userPrompt,
+              signal: input.signal,
+              maxRetries: maxAttempts > 1 ? 1 : 0,
+              timeoutMs: input.timeoutMs ?? 300_000,
+            });
+            input.signal.throwIfAborted();
+            providerId = generated.providerId;
+            modelId = generated.modelId;
+            if (generated.stopReason === 'length') {
+              throw new SceneContentError('CLASSROOM_SLIDE_CONTENT_TRUNCATED');
+            }
+            rawSlideText = generated.text;
+            return generated.text;
+          },
+          {
+            languageDirective: input.languageDirective,
+            ...(input.agents?.length ? { agents: input.agents } : {}),
+            ...(input.editDirective ? { editDirective: input.editDirective } : {}),
+            ...(input.baselineContent ? { baselineContent: input.baselineContent } : {}),
+          },
+        );
+        if (!sdkResult || !('elements' in sdkResult) || !Array.isArray(sdkResult.elements)) {
+          throw new SceneContentError('CLASSROOM_SLIDE_CONTENT_INVALID');
+        }
+        const background = sdkResult.background ?? extractRawStringBackground(rawSlideText);
+        return {
+          content: {
+            type: 'slide' as const,
+            canvas: {
+              ...(background !== undefined ? { background } : {}),
+              elements: sanitizeGeneratedSlideElements(sdkResult.elements),
+            },
+            ...(sdkResult.remark ? { remark: sdkResult.remark } : {}),
+          },
+          providerId,
+          modelId,
+          prompt,
+          attempts: attempt,
+        };
+      }
+
+      const generated = await generateWithAbort(model, userId, {
+        system: prompt.system,
+        user: prompt.user,
+        signal: input.signal,
+        maxRetries: maxAttempts > 1 ? 1 : 0,
+        timeoutMs: input.timeoutMs ?? 300_000,
+      });
+      input.signal.throwIfAborted();
+      if (generated.stopReason === 'length') {
+        throw new SceneContentError(truncatedContentErrorCode(input.outline.type));
+      }
+      const content = parseSceneContent(input.outline, generated.text);
+      return {
+        content,
+        providerId: generated.providerId,
+        modelId: generated.modelId,
+        prompt,
+        attempts: attempt,
+      };
+    } catch (error) {
+      if (input.signal.aborted) throw error;
+      lastError = error;
+      if (attempt >= maxAttempts) throw error;
+    }
+  }
+  throw lastError;
+}
+
 function truncatedContentErrorCode(type: ClassroomOutline['outlines'][number]['type']) {
   if (type === 'slide') return 'CLASSROOM_SLIDE_CONTENT_TRUNCATED';
   if (type === 'quiz') return 'CLASSROOM_QUIZ_CONTENT_TRUNCATED';
@@ -159,21 +296,24 @@ function scenePrompt(outline: ClassroomOutline['outlines'][number], languageDire
     const media = outline.mediaGenerations ?? [];
     const imageEnabled = media.some((request) => request.type === 'image');
     const videoEnabled = media.some((request) => request.type === 'video');
-    const prompt = buildPrompt(PROMPT_IDS.CLASSROOM_SLIDE_CONTENT, {
-      title: outline.title,
-      description: outline.description,
-      keyPoints,
-      teacherContext: '',
-      assignedImages: media.length > 0 ? formatAssignedMedia(media) : 'No media assigned',
-      canvas_width: 1000,
-      canvas_height: 562.5,
-      languageDirective,
-      mediaElementEnabled: media.length > 0,
-      imageElementEnabled: imageEnabled,
-      generatedImageEnabled: imageEnabled,
-      generatedVideoEnabled: videoEnabled,
-    });
-    return { id: PROMPT_IDS.CLASSROOM_SLIDE_CONTENT, ...prompt, user: prompt.user! };
+    return buildSdkPrompt(
+      'classroom-slide-content',
+      GENERATION_PROMPT_IDS.SLIDE_CONTENT,
+      {
+        title: outline.title,
+        description: outline.description,
+        keyPoints,
+        teacherContext: '',
+        assignedImages: media.length > 0 ? formatAssignedMedia(media) : 'No media assigned',
+        canvas_width: 1000,
+        canvas_height: 562.5,
+        languageDirective,
+        mediaElementEnabled: media.length > 0,
+        imageElementEnabled: imageEnabled,
+        generatedImageEnabled: imageEnabled,
+        generatedVideoEnabled: videoEnabled,
+      },
+    );
   }
   if (outline.type === 'quiz') {
     const config = outline.quizConfig ?? {
@@ -181,87 +321,130 @@ function scenePrompt(outline: ClassroomOutline['outlines'][number], languageDire
       difficulty: 'medium' as const,
       questionTypes: ['single'] as const,
     };
-    const prompt = buildPrompt(PROMPT_IDS.CLASSROOM_QUIZ_CONTENT, {
-      title: outline.title,
-      description: outline.description,
-      keyPoints,
-      questionCount: config.questionCount,
-      difficulty: config.difficulty,
-      questionTypes: config.questionTypes
-        .map((type) => type === 'text' ? 'short_answer' : type)
-        .join(', '),
-      languageDirective,
-    });
-    return { id: PROMPT_IDS.CLASSROOM_QUIZ_CONTENT, ...prompt, user: prompt.user! };
+    return buildSdkPrompt(
+      'classroom-quiz-content',
+      GENERATION_PROMPT_IDS.QUIZ_CONTENT,
+      {
+        title: outline.title,
+        description: outline.description,
+        keyPoints,
+        questionCount: config.questionCount,
+        difficulty: config.difficulty,
+        questionTypes: config.questionTypes
+          .map((type) => type === 'text' ? 'short_answer' : type)
+          .join(', '),
+        languageDirective,
+      },
+    );
   }
   if (outline.type === 'interactive') {
     const widget = outline.widgetOutline ?? {};
     const legacy = outline.interactiveConfig ?? {};
     if (outline.widgetType === 'simulation') {
-      const prompt = buildPrompt(PROMPT_IDS.CLASSROOM_SIMULATION_CONTENT, {
-        conceptName: textValue(widget.concept) ?? textValue(legacy.conceptName) ?? outline.title,
-        conceptOverview: outline.description,
-        keyPoints,
-        variables: stringList(widget.keyVariables).join(', '),
-        designIdea: textValue(legacy.designIdea) ?? '',
-        languageDirective,
-      });
-      return { id: PROMPT_IDS.CLASSROOM_SIMULATION_CONTENT, ...prompt, user: prompt.user! };
+      return buildSdkPrompt(
+        'classroom-simulation-content',
+        GENERATION_PROMPT_IDS.SIMULATION_CONTENT,
+        {
+          conceptName: textValue(widget.concept) ?? textValue(legacy.conceptName) ?? outline.title,
+          conceptOverview: outline.description,
+          keyPoints,
+          variables: stringList(widget.keyVariables).join(', '),
+          designIdea: textValue(legacy.designIdea) ?? '',
+          additionalRequirements: '',
+          languageDirective,
+        },
+      );
     }
     if (outline.widgetType === 'diagram') {
       const prescribedNodes = recordList(widget.nodes);
       const nodeCount = numberValue(widget.nodeCount) ?? prescribedNodes.length;
-      const prompt = buildPrompt(PROMPT_IDS.CLASSROOM_DIAGRAM_CONTENT, {
-        title: outline.title,
-        diagramType: textValue(widget.diagramType) ?? 'flowchart',
-        description: outline.description,
-        keyPoints,
-        nodeCount,
-        prescribedNodes,
-        hasNodeCount: nodeCount > 0,
-        hasPrescribedNodes: prescribedNodes.length > 0,
-        languageDirective,
-      });
-      return { id: PROMPT_IDS.CLASSROOM_DIAGRAM_CONTENT, ...prompt, user: prompt.user! };
+      return buildSdkPrompt(
+        'classroom-diagram-content',
+        GENERATION_PROMPT_IDS.DIAGRAM_CONTENT,
+        {
+          title: outline.title,
+          diagramType: textValue(widget.diagramType) ?? 'flowchart',
+          description: outline.description,
+          keyPoints,
+          nodeCount,
+          prescribedNodes,
+          hasNodeCount: nodeCount > 0,
+          hasPrescribedNodes: prescribedNodes.length > 0,
+          additionalRequirements: '',
+          languageDirective,
+        },
+      );
     }
     if (outline.widgetType === 'code') {
-      const prompt = buildPrompt(PROMPT_IDS.CLASSROOM_CODE_CONTENT, {
-        title: outline.title,
-        programmingLanguage: textValue(widget.language) ?? 'python',
-        description: outline.description,
-        keyPoints,
-        starterCode: '',
-        testCases: '',
-        hints: '',
-        languageDirective,
-      });
-      return { id: PROMPT_IDS.CLASSROOM_CODE_CONTENT, ...prompt, user: prompt.user! };
+      return buildSdkPrompt(
+        'classroom-code-content',
+        GENERATION_PROMPT_IDS.CODE_CONTENT,
+        {
+          title: outline.title,
+          programmingLanguage: textValue(widget.language) ?? 'python',
+          description: outline.description,
+          keyPoints,
+          starterCode: '',
+          testCases: '',
+          hints: '',
+          additionalRequirements: '',
+          languageDirective,
+        },
+      );
     }
     if (outline.widgetType === 'game') {
-      const prompt = buildPrompt(PROMPT_IDS.CLASSROOM_GAME_CONTENT, {
-        title: outline.title,
-        gameType: textValue(widget.gameType) ?? 'puzzle',
-        description: outline.description,
-        keyPoints,
-        scoring: { correctPoints: 10, speedBonus: 5 },
-        languageDirective,
-      });
-      return { id: PROMPT_IDS.CLASSROOM_GAME_CONTENT, ...prompt, user: prompt.user! };
+      return buildSdkPrompt(
+        'classroom-game-content',
+        GENERATION_PROMPT_IDS.GAME_CONTENT,
+        {
+          title: outline.title,
+          gameType: textValue(widget.gameType) ?? 'puzzle',
+          description: outline.description,
+          keyPoints,
+          scoring: { correctPoints: 10, speedBonus: 5 },
+          additionalRequirements: '',
+          languageDirective,
+        },
+      );
     }
     if (outline.widgetType === 'visualization3d') {
-      const prompt = buildPrompt(PROMPT_IDS.CLASSROOM_VISUALIZATION3D_CONTENT, {
-        title: outline.title,
-        visualizationType: textValue(widget.visualizationType) ?? 'custom',
-        description: outline.description,
-        keyPoints,
-        objects: unknownList(widget.objects),
-        interactions: unknownList(widget.interactions),
-        languageDirective,
-      });
-      return { id: PROMPT_IDS.CLASSROOM_VISUALIZATION3D_CONTENT, ...prompt, user: prompt.user! };
+      return buildSdkPrompt(
+        'classroom-visualization3d-content',
+        GENERATION_PROMPT_IDS.VISUALIZATION3D_CONTENT,
+        {
+          title: outline.title,
+          visualizationType: textValue(widget.visualizationType) ?? 'custom',
+          description: outline.description,
+          keyPoints,
+          objects: unknownList(widget.objects),
+          interactions: unknownList(widget.interactions),
+          additionalRequirements: '',
+          ...interactiveThreeUrls(),
+          languageDirective,
+        },
+      );
     }
   }
   return null;
+}
+
+function extractRawStringBackground(text: string): string | undefined {
+  if (!text.trim()) return undefined;
+  try {
+    const parsed = parseGeneratedJson(text, 'object');
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      typeof (parsed as { background?: unknown }).background === 'string'
+    ) {
+      const value = (parsed as { background: string }).background.trim();
+      return value ? value : undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 function formatAssignedMedia(media: NonNullable<ClassroomOutline['outlines'][number]['mediaGenerations']>) {
@@ -287,7 +470,7 @@ function parseSceneContent(outline: ClassroomOutline['outlines'][number], text: 
       type: 'slide' as const,
       canvas: {
         ...(result.data.background !== undefined ? { background: result.data.background } : {}),
-        elements: result.data.elements,
+        elements: sanitizeGeneratedSlideElements(result.data.elements),
       },
       ...(result.data.remark ? { remark: result.data.remark } : {}),
     };

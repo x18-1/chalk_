@@ -111,6 +111,7 @@ export type ClassroomGenerationWorkerOptions = {
   leaseDurationMs?: number;
   heartbeatIntervalMs?: number;
   concurrency?: number;
+  maxSceneAttempts?: number;
   onError?: (error: unknown) => void;
 };
 

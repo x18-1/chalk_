@@ -540,7 +540,7 @@ describe('Classroom outline Generation Run HTTP interface', () => {
         },
         async deleteObject(fileKey: string) { storedMedia.delete(fileKey); },
       },
-      classroomGenerationWorker: { pollIntervalMs: 5, leaseDurationMs: 10_000, heartbeatIntervalMs: 1_000 },
+      classroomGenerationWorker: { pollIntervalMs: 5, leaseDurationMs: 10_000, heartbeatIntervalMs: 1_000, maxSceneAttempts: 1 },
     };
     return buildApi(options as Parameters<typeof buildApi>[0]);
   }
@@ -1796,7 +1796,7 @@ describe('Classroom outline Generation Run HTTP interface', () => {
     ]);
   });
 
-  it('fails closed when interactive actions reference a selector absent from generated HTML', async () => {
+  it('drops invalid interactive widget selectors while preserving valid speech actions', async () => {
     const cookie = cookies.get('user')!;
     const outline = await app.inject({
       method: 'POST',
@@ -1816,18 +1816,19 @@ describe('Classroom outline Generation Run HTTP interface', () => {
       url: `/classroom-generation-runs/${contentRun.json().generationRun.id}/scene-actions`,
       headers: { cookie },
     });
-    const failed = await waitForRun(cookie, actions.json().generationRun.id, 'failed');
-    expect(failed.json().generationRun).toMatchObject({
-      progress: { total: 1, completed: 0, failed: 1 },
-      scenes: [{
-        outlineId: 'scene_interactive',
-        status: 'failed',
-        attempt: 1,
-        actions: null,
-        error: { code: 'CLASSROOM_SCENE_ACTIONS_INVALID' },
-      }],
-      error: { code: 'CLASSROOM_SCENE_ACTIONS_INVALID' },
+    const completed = await waitForRun(cookie, actions.json().generationRun.id, 'completed');
+    const generatedScene = completed.json().generationRun.scenes[0] as {
+      outlineId: string;
+      status: string;
+      actions: Array<{ type: string; target?: string }>;
+    };
+    expect(completed.json().generationRun).toMatchObject({
+      progress: { total: 1, completed: 1, failed: 0 },
     });
+    expect(generatedScene.outlineId).toBe('scene_interactive');
+    expect(generatedScene.status).toBe('completed');
+    expect(generatedScene.actions.some((action) => action.type === 'speech')).toBe(true);
+    expect(generatedScene.actions.some((action) => action.type === 'widget_highlight' && action.target === '#missing-control')).toBe(false);
   });
 
   it('keeps completed actions and retries only unfinished scene actions', async () => {
@@ -1919,7 +1920,7 @@ describe('Classroom outline Generation Run HTTP interface', () => {
     });
   });
 
-  it('fails closed when slide actions target an element absent from the generated canvas', async () => {
+  it('remaps invalid slide spotlight targets to an existing element while keeping narration intact', async () => {
     const cookie = cookies.get('user')!;
     const outline = await app.inject({
       method: 'POST',
@@ -1939,22 +1940,22 @@ describe('Classroom outline Generation Run HTTP interface', () => {
       url: `/classroom-generation-runs/${contentRun.json().generationRun.id}/scene-actions`,
       headers: { cookie },
     });
-    const failed = await waitForRun(cookie, started.json().generationRun.id, 'failed');
+    const completed = await waitForRun(cookie, started.json().generationRun.id, 'completed');
 
-    expect(failed.json().generationRun).toMatchObject({
+    expect(completed.json().generationRun).toMatchObject({
       stage: 'scene_actions',
-      progress: { total: 2, completed: 0, failed: 1 },
-      scenes: [{
-        outlineId: 'scene_1',
-        status: 'failed',
-        actions: null,
-        error: { code: 'CLASSROOM_SCENE_ACTIONS_INVALID' },
-      }, {
-        outlineId: 'scene_2',
-        status: 'pending',
-        actions: null,
-      }],
-      error: { code: 'CLASSROOM_SCENE_ACTIONS_INVALID' },
+      progress: { total: 2, completed: 2, failed: 0 },
+      scenes: [
+        {
+          outlineId: 'scene_1',
+          status: 'completed',
+          actions: [
+            expect.objectContaining({ type: 'spotlight', elementId: 'heading' }),
+            expect.objectContaining({ type: 'speech' }),
+          ],
+        },
+        { outlineId: 'scene_2', status: 'completed' },
+      ],
     });
   });
 

@@ -48,7 +48,7 @@ export type ToolErrorCode =
   | "execution_failed";
 
 export const DEFAULT_TOOL_TIMEOUT_MS = 30_000;
-export const MAX_TOOL_TIMEOUT_MS = 120_000;
+export const MAX_TOOL_TIMEOUT_MS = 300_000;
 export const DEFAULT_TOOL_RESULT_CHARACTERS = 12_000;
 export const MAX_TOOL_RESULT_CHARACTERS = 32_000;
 export const DEFAULT_TOOL_UPDATE_CHARACTERS = 4_000;

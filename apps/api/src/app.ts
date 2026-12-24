@@ -44,6 +44,7 @@ import {
   type ClassroomGenerationModel,
   type ClassroomGenerationWorkerOptions,
 } from './modules/classroom-generation/services/classroom-generation.service';
+import { AgentClassroomAuthoringService } from './modules/classroom-generation/services/agent-classroom-authoring.service';
 import { piClassroomOutlineModel } from './providers/llm/classroom-outline-model';
 import { registerLearningSessionRoutes } from './modules/learning-sessions/routes';
 import { LearningSessionService } from './modules/learning-sessions/services/learning-session.service';
@@ -148,9 +149,97 @@ export async function buildApi(options: BuildApiOptions = {}): Promise<FastifyIn
       timeoutMs: config.ragTimeoutMs,
     }),
   );
+  const mediaProviders = new MediaProviderService(db, options.mediaEnvironment);
+  const classroomStorage = options.classroomObjectStorage ?? s3ClassroomObjectStorage;
+  const classrooms = new ClassroomService(db, classroomStorage);
+  const classroomModel = options.classroomOutlineModel ?? piClassroomOutlineModel;
+  const classroomGeneration = new ClassroomGenerationService(
+    db,
+    classroomModel,
+    options.classroomMediaGenerator ?? {
+      synthesize: (userId, input) => mediaProviders.synthesizeBinary(userId, input),
+      generateImage: (userId, input) => mediaProviders.generateImageBinary(userId, input),
+      async submitVideo(userId, input) {
+        const submitted = await mediaProviders.submitVideo(userId, input);
+        return {
+          providerTaskId: submitted.providerTaskId,
+          providerId: input.providerId,
+          modelId: submitted.model ?? 'provider-default',
+        };
+      },
+      pollVideo: (userId, input) => mediaProviders.pollVideoBinary(userId, input),
+      cancelVideo: (userId, input) => mediaProviders.cancelVideo(userId, input),
+    },
+    classroomStorage,
+    {
+      ...options.classroomGenerationWorker,
+      onError(error) {
+        app.log.error({ err: error }, 'Classroom generation worker failed');
+        options.classroomGenerationWorker?.onError?.(error);
+      },
+    },
+  );
+  const agentClassroomAuthoring = new AgentClassroomAuthoringService(classrooms, classroomModel);
+  const classroomToolAdapter = {
+    async startGeneration(
+      ownerId: string,
+      input: { requirements: string; sourceText?: string; title?: string },
+    ) {
+      const run = await classroomGeneration.createOutlineRun(ownerId, {
+        requirements: input.requirements,
+        context: input.sourceText ? { sourceText: input.sourceText } : {},
+      });
+      const outlineRecord = run.outline && typeof run.outline === 'object' ? run.outline as { courseTitle?: unknown } : null;
+      const outlineTitle = typeof outlineRecord?.courseTitle === 'string' && outlineRecord.courseTitle.trim()
+        ? outlineRecord.courseTitle.trim()
+        : undefined;
+      return {
+        runId: run.id,
+        classroomId: run.classroomId,
+        title: input.title ?? outlineTitle ?? '新课堂大纲',
+        status: run.status,
+      };
+    },
+    createClassroom: (
+      ownerId: string,
+      input: Parameters<AgentClassroomAuthoringService['createClassroom']>[1],
+    ) => agentClassroomAuthoring.createClassroom(ownerId, input),
+    generateScene: (
+      ownerId: string,
+      input: Parameters<AgentClassroomAuthoringService['generateScene']>[1],
+      onProgress?: Parameters<AgentClassroomAuthoringService['generateScene']>[2],
+    ) => agentClassroomAuthoring.generateScene(ownerId, input, onProgress),
+    async listClassrooms(ownerId: string) {
+      const list = await classrooms.listClassrooms(ownerId);
+      return list
+        .filter((item) => item.latestArtifact)
+        .map((item) => ({
+          id: item.id,
+          title: item.title,
+          artifactId: item.latestArtifact!.id,
+          updatedAt: item.updatedAt,
+        }));
+    },
+    async getClassroom(ownerId: string, classroomId: string) {
+      const list = await classrooms.listClassrooms(ownerId);
+      const match = list.find((item) => item.id === classroomId && item.latestArtifact);
+      if (!match || !match.latestArtifact) return null;
+      const artifact = await classrooms.getArtifact(ownerId, match.id, match.latestArtifact.id);
+      const scenes = Array.isArray((artifact.document as { scenes?: unknown[] })?.scenes)
+        ? (artifact.document as { scenes: unknown[] }).scenes
+        : [];
+      return {
+        id: match.id,
+        title: match.title,
+        artifactId: match.latestArtifact.id,
+        sceneCount: scenes.length,
+      };
+    },
+  };
   registerChatRoutes(app, auth, new ChatService(db, {
     memory,
     knowledgeBaseQueryer: knowledgeBases,
+    classroomToolAdapter,
   }));
   registerConfigurationRoutes(
     app,
@@ -169,13 +258,8 @@ export async function buildApi(options: BuildApiOptions = {}): Promise<FastifyIn
   );
   registerKnowledgeBaseRoutes(app, auth, knowledgeBases);
   app.addHook('onClose', async () => knowledgeBases.stopWorker());
-  const mediaProviders = new MediaProviderService(db, options.mediaEnvironment);
   registerMediaRoutes(app, auth, mediaProviders);
-  registerClassroomRoutes(
-    app,
-    auth,
-    new ClassroomService(db, options.classroomObjectStorage ?? s3ClassroomObjectStorage),
-  );
+  registerClassroomRoutes(app, auth, classrooms);
   registerLearningSessionRoutes(app, auth, new LearningSessionService(db));
   registerQuizAttemptRoutes(app, auth, new QuizAttemptService(db, memory));
   const classroomDiscussions = new ClassroomDiscussionService(
@@ -184,32 +268,6 @@ export async function buildApi(options: BuildApiOptions = {}): Promise<FastifyIn
   );
   await classroomDiscussions.recoverInterrupted();
   registerClassroomDiscussionRoutes(app, auth, classroomDiscussions);
-  const classroomGeneration = new ClassroomGenerationService(
-    db,
-    options.classroomOutlineModel ?? piClassroomOutlineModel,
-    options.classroomMediaGenerator ?? {
-      synthesize: (userId, input) => mediaProviders.synthesizeBinary(userId, input),
-      generateImage: (userId, input) => mediaProviders.generateImageBinary(userId, input),
-      async submitVideo(userId, input) {
-        const submitted = await mediaProviders.submitVideo(userId, input);
-        return {
-          providerTaskId: submitted.providerTaskId,
-          providerId: input.providerId,
-          modelId: submitted.model ?? 'provider-default',
-        };
-      },
-      pollVideo: (userId, input) => mediaProviders.pollVideoBinary(userId, input),
-      cancelVideo: (userId, input) => mediaProviders.cancelVideo(userId, input),
-    },
-    options.classroomObjectStorage ?? s3ClassroomObjectStorage,
-    {
-      ...options.classroomGenerationWorker,
-      onError(error) {
-        app.log.error({ err: error }, 'Classroom generation worker failed');
-        options.classroomGenerationWorker?.onError?.(error);
-      },
-    },
-  );
   if (config.nodeEnv !== 'test' || options.classroomGenerationWorker) {
     classroomGeneration.startWorker();
     app.addHook('onClose', async () => classroomGeneration.stopWorker());

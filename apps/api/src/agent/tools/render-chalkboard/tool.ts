@@ -1,5 +1,9 @@
 import { Type, type Static } from 'typebox';
-import { SceneContentSchema, type SceneType } from '@chalk/chalkboard';
+import {
+  SceneContentSchema,
+  validateCanvasElementsForWrite,
+  type SceneType,
+} from '@chalk/chalkboard';
 
 import { ToolExecutionError, type RuntimeTool } from '@chalk/agent-harness';
 import { RENDER_CHALKBOARD_PROMPT } from './prompts';
@@ -295,13 +299,22 @@ function normalizeRenderSceneContent(input: unknown): SceneContent {
     : '#ffffff';
   const viewportSize = finiteNumber(content.canvas.viewportSize) ? content.canvas.viewportSize : 1000;
   const elements = Array.isArray(content.canvas.elements) ? content.canvas.elements as Record<string, unknown>[] : undefined;
+  const normalizedElements = elements
+    ? elements.map((element, index) => normalizeCanvasElement(element, viewportSize, readableTextColor(backgroundColor), index))
+    : undefined;
+  if (normalizedElements) {
+    const issues = validateCanvasElementsForWrite(normalizedElements);
+    if (issues.length > 0) {
+      invalidScene(`content.canvas.${issues[0]!.path}`, issues[0]!.message);
+    }
+  }
   return {
     ...content,
     canvas: {
       ...content.canvas,
       ...(background !== rawBackground ? { background } : {}),
       ...(typeof viewportRatio === 'number' && viewportRatio > 1 ? { viewportRatio: 1 / viewportRatio } : {}),
-      ...(elements ? { elements: elements.map((element, index) => normalizeCanvasElement(element, viewportSize, readableTextColor(backgroundColor), index)) } : {}),
+      ...(normalizedElements ? { elements: normalizedElements } : {}),
     },
   };
 }

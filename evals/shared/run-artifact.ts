@@ -54,6 +54,7 @@ const sampleSchema = z.object({
       cacheRead: z.number().nonnegative(),
       cacheWrite: z.number().nonnegative(),
       total: z.number().nonnegative(),
+      totalFromProvider: z.boolean().optional(),
     }).strict(),
   }).strict().optional(),
 }).strict();

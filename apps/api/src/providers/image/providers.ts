@@ -6,6 +6,7 @@ import { GrokImageAdapter } from './adapters/grok';
 import { NanoBananaImageAdapter } from './adapters/nano-banana';
 import { ComfyUiImageAdapter } from './adapters/comfyui';
 import { LemonadeImageAdapter } from './adapters/lemonade';
+import { validateImageRequest } from '../media-validation';
 import type { ImageAdapter, ImageProviderConfig, ImageProviderId } from './types';
 
 export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
@@ -21,12 +22,26 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
 
 export function createImageAdapter(input: { providerId: ImageProviderId; apiKey: string; baseUrl?: string; workflowJson?: Record<string, unknown>; fetch?: typeof globalThis.fetch; timeoutMs?: number }): ImageAdapter {
   const config = IMAGE_PROVIDERS[input.providerId];
-  if (input.providerId === 'openai') return new OpenAiImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'seedream') return new SeedreamImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'qwen') return new QwenImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'minimax') return new MiniMaxImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'grok') return new GrokImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'comfyui') return new ComfyUiImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl, workflowJson: input.workflowJson });
-  if (input.providerId === 'lemonade') return new LemonadeImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  return new NanoBananaImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
+  const adapter: ImageAdapter = input.providerId === 'openai'
+    ? new OpenAiImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+    : input.providerId === 'seedream'
+      ? new SeedreamImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+      : input.providerId === 'qwen'
+        ? new QwenImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+        : input.providerId === 'minimax'
+          ? new MiniMaxImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+          : input.providerId === 'grok'
+            ? new GrokImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+            : input.providerId === 'comfyui'
+              ? new ComfyUiImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl, workflowJson: input.workflowJson })
+              : input.providerId === 'lemonade'
+                ? new LemonadeImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+                : new NanoBananaImageAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
+  return {
+    generate: (request) => {
+      validateImageRequest(input.providerId, request);
+      return adapter.generate(request);
+    },
+    testConnection: (model) => adapter.testConnection(model),
+  };
 }

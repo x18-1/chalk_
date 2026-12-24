@@ -1,7 +1,7 @@
 /** Model-facing usage guidance for render_chalkboard. Keep this text in English. */
 export const RENDER_CHALKBOARD_PROMPT =
   'Use render_chalkboard to present a read-only teaching scene in the current chat. ' +
-  'Before a non-trivial scene, read the chalkboard-scene-design Skill. ' +
+  'Before a non-trivial scene, read the slide-craft Skill. ' +
   'When to use: use it when a diagram, formula layout, comparison, process map, checkpoint, simulation, or animation makes the current learning goal clearer. ' +
   'When not to use: do not use it for greetings, short definitions, ordinary text explanations, decoration, or repeated identical content. ' +
   'Choose slide with a canvas, quiz with focused questions, or interactive with self-contained HTML or an http(s) URL. ' +

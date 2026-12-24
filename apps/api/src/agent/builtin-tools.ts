@@ -14,8 +14,17 @@ import { createReadMemoryTool } from './tools/read-memory';
 import { createWriteMemoryTool } from './tools/write-memory';
 import type { MemoryService } from '../modules/memory/services/memory.service';
 import { createRenderChalkboardTool } from './tools/render-chalkboard/tool';
+import { createAskUserTool } from './tools/ask-user';
+import {
+  createCreateClassroomTool,
+  createStartClassroomGenerationTool,
+  createGenerateClassroomSceneTool,
+  createOpenClassroomTool,
+  type ClassroomToolAdapter,
+} from './tools/classroom';
 
 export type { KnowledgeBaseQueryer } from './tools/knowledge-base-search';
+export type { ClassroomToolAdapter } from './tools/classroom';
 
 export type BuiltinToolDependencies = {
   conversationTitleUpdater: ConversationTitleUpdater;
@@ -27,6 +36,7 @@ export type BuiltinToolDependencies = {
   knowledgeBaseId?: string;
   ownerId?: string;
   memory?: MemoryService;
+  classroomToolAdapter?: ClassroomToolAdapter;
 };
 
 export function createBuiltinToolRegistry(dependencies: BuiltinToolDependencies) {
@@ -34,6 +44,13 @@ export function createBuiltinToolRegistry(dependencies: BuiltinToolDependencies)
     createRenderChalkboardTool(),
     createRenameConversationTool(dependencies.conversationTitleUpdater),
   ];
+  if (dependencies.classroomToolAdapter) {
+    tools.unshift(createOpenClassroomTool(dependencies.classroomToolAdapter));
+    tools.unshift(createStartClassroomGenerationTool(dependencies.classroomToolAdapter));
+    tools.unshift(createGenerateClassroomSceneTool(dependencies.classroomToolAdapter));
+    tools.unshift(createCreateClassroomTool(dependencies.classroomToolAdapter));
+    tools.unshift(createAskUserTool());
+  }
   if (dependencies.searchProvider) tools.unshift(createSearchTool(dependencies.searchProvider));
   if (dependencies.readResourceReader && dependencies.readCursorSecret) {
     tools.unshift(createReadResourceTool(dependencies.readResourceReader, dependencies.readCursorSecret));

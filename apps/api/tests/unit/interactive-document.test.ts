@@ -67,5 +67,16 @@ describe('interactive document validation', () => {
     ), 'simulation');
 
     expect(result).toMatchObject({ type: 'interactive', widgetType: 'simulation', url: '' });
+    expect(result.html).not.toContain('cdn.jsdelivr.net');
+    expect(result.html).not.toContain('/vendor/interactive/katex@');
+  });
+
+  it('rewrites public CDN libraries to /vendor/interactive and injects KaTeX only when math is present', () => {
+    const raw = `<!DOCTYPE html><html><head><title>数学模拟</title><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script></head><body><button id="control">计算 $a^2 + b^2 = c^2$</button><script id="widget-config" type="application/json">{"type":"simulation"}</script><script>${messages}</script></body></html>`;
+    const result = parseInteractiveDocument(raw, 'simulation');
+
+    expect(result.html).toContain('/vendor/interactive/chart.js@4.4.8/dist/chart.umd.js');
+    expect(result.html).toContain('/vendor/interactive/katex@0.16.38/dist/katex.min.js');
+    expect(result.html).not.toContain('cdn.jsdelivr.net');
   });
 });

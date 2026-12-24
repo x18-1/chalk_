@@ -5,6 +5,7 @@ import { SeedanceVideoAdapter } from './adapters/seedance';
 import { KlingVideoAdapter } from './adapters/kling';
 import { VeoVideoAdapter } from './adapters/veo';
 import { SoraVideoAdapter } from './adapters/sora';
+import { validateVideoRequest } from '../media-validation';
 import type { VideoAdapter, VideoProviderConfig, VideoProviderId } from './types';
 
 export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
@@ -19,11 +20,26 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
 
 export function createVideoAdapter(input: { providerId: VideoProviderId; apiKey: string; baseUrl?: string; fetch?: typeof globalThis.fetch; timeoutMs?: number }): VideoAdapter {
   const config = VIDEO_PROVIDERS[input.providerId];
-  if (input.providerId === 'happyhorse') return new HappyHorseVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'grok') return new GrokVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'minimax') return new MiniMaxVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'seedance') return new SeedanceVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'kling') return new KlingVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  if (input.providerId === 'sora') return new SoraVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
-  return new VeoVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
+  const adapter: VideoAdapter = input.providerId === 'happyhorse'
+    ? new HappyHorseVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+    : input.providerId === 'grok'
+      ? new GrokVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+      : input.providerId === 'minimax'
+        ? new MiniMaxVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+        : input.providerId === 'seedance'
+          ? new SeedanceVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+          : input.providerId === 'kling'
+            ? new KlingVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+            : input.providerId === 'sora'
+              ? new SoraVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl })
+              : new VeoVideoAdapter({ ...input, baseUrl: input.baseUrl ?? config.defaultBaseUrl });
+  return {
+    submit: (request) => {
+      validateVideoRequest(input.providerId, request);
+      return adapter.submit(request);
+    },
+    poll: (taskId, signal, model) => adapter.poll(taskId, signal, model),
+    ...(adapter.cancel ? { cancel: (taskId, signal) => adapter.cancel!(taskId, signal) } : {}),
+    testConnection: (model) => adapter.testConnection(model),
+  };
 }

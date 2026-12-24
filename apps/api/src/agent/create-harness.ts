@@ -169,6 +169,7 @@ export async function createHarness(input: HarnessInput): Promise<RuntimeEntry> 
       context: createTeachingContext(memory, userId),
       systemPrompt: prompt.system,
       tools,
+      limits: { maxDurationMs: 1_800_000, maxTurns: 48 },
       telemetry: observe(session.descriptor.id, PROMPT_IDS.CHAT_MAIN, prompt.revision),
       toolErrorChannel,
     });

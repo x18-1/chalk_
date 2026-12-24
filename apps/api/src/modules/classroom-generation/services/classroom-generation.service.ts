@@ -50,8 +50,12 @@ export class ClassroomGenerationService {
   ) {
     this.generation = createClassroomGenerationDal(db);
     this.outline = new OutlineGenerationService(this.generation, model);
-    this.scenes = new SceneContentGenerationService(this.generation, model);
-    this.actions = new SceneActionsGenerationService(this.generation, model);
+    this.scenes = new SceneContentGenerationService(this.generation, model, {
+      maxSceneAttempts: options.maxSceneAttempts,
+    });
+    this.actions = new SceneActionsGenerationService(this.generation, model, {
+      maxSceneAttempts: options.maxSceneAttempts,
+    });
     this.media = new MediaTasksGenerationService(this.generation, mediaGenerator, objectStorage);
     this.publication = new ClassroomPublicationService(this.generation, objectStorage);
     this.progressive = new ProgressiveGenerationService(
