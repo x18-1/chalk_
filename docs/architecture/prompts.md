@@ -3,7 +3,7 @@
 > 文档状态：Accepted
 > 实施状态：Implemented
 > 适用范围：`main`、所有功能分支和 worktree 中由 Chalk 维护并发送给 AI 的产品 Prompt
-> 最后核验：2026-08-26
+> 最后核验：2026-12-24
 
 本文定义 Chalk 产品 Prompt 的归属、文件结构、双语维护、运行时加载、迁移保真和验证规则。
 目标是让模型行为集中可审查、可追溯、可测试，同时让确实属于代码接口的短描述留在其所属
@@ -23,8 +23,15 @@
   Agent 装配或 Web 代码中；
 - 从参考项目迁移 Prompt 时默认保留经过验证的英文内容，非必要不改写、不润色、不压缩。
 
-本规范是全仓规则，不只适用于 Chalkboard V2。V2 合并回 `main` 后，后续 Chat、Chalkboard
-及其他 AI 能力都遵循同一规范。
+本规范覆盖 Chalk 自有维护的产品 Prompt（Chat 主导师、上下文压缩、子 Agent、会话标题、
+记忆整理、课堂角色画像与课堂讨论等）。
+
+通用课堂生成管线（大纲、幻灯片、测验、五类互动页面与动作序列）由 Chalk 自主维护的 workspace 包
+`packages/chalkboard-generation/`（`@chalk/chalkboard-generation`，源自 OpenMAIC `v1.7.0`
+`9cb5e31d`，MIT，保留 `PROVENANCE.md`）提供并随包加载，暂不重复在 `apps/api/src/prompts/`
+中维护第二份副本；调用方仍通过稳定 `promptId` 与基于模板内容的 SHA-256 `revision` 记录
+provenance。未来对这些通用模板做 Chalk 专属深度改写、或叠加小学/初中数学专项教学约束时，
+按本规范补齐中文审阅版或以 Chalk 自有 Skills 叠加。
 
 几何 Agent 当前位于 `agents/geometry-agent/`，作为隔离的 TypeScript 实验包维护自己的
 `prompts/geometry-agent/` 目录和 typed loader；它同样遵循英文运行、中文审阅、registry

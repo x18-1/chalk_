@@ -44,6 +44,7 @@
 | DeepTutor 风格学习记忆 | [adr/0003-deeptutor-style-memory.md](adr/0003-deeptutor-style-memory.md) | Accepted + Partial；L1/L2/L3、owner DAL、读写工具、受限 consolidation、后台 worker 和 memory 集成测试已实现；完整对象存储集成与运行审计仍有缺口 |
 | Python LightRAG 在线检索 sidecar | [adr/0003-python-lightrag-retrieval-sidecar.md](adr/0003-python-lightrag-retrieval-sidecar.md) | Accepted；LightRAG-only，Python 仅负责受控内部索引/查询，TS 负责业务与授权 |
 | Chalkboard V3–V6 路线 | [plan/chalkboard-roadmap.md](plan/chalkboard-roadmap.md) | Accepted；V4 可观测性/安全，V5 数学插件，V6 单课学习闭环；均等待主分支 Memory/Tools/Chat 生成 Scene 合并 |
+| OpenMAIC v1.7 分阶段升级计划 | [plan/plan-openmaic-v1.7-upgrade.md](plan/plan-openmaic-v1.7-upgrade.md) | Accepted；播放内核迁回 Web、按需锁定引入 `@openmaic/*`、LLM-first 统一学习工作区、ADR 0004 讨论迁 Pi、深度互动、导入导出与可选 `render-service`；不含 Workbench/Editor/PBL v3 |
 | 技术选型 | [architecture/tech-stack.md](architecture/tech-stack.md) | Draft；其中 `AGENTS.md` 已确认的约束优先 |
 | 仓库与 package 边界 | [architecture/repository-boundaries.md](architecture/repository-boundaries.md) | Accepted |
 | API 后端分层 | [architecture/backend-layers.md](architecture/backend-layers.md) | Accepted |

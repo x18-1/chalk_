@@ -3,7 +3,7 @@
 > 文档状态：Accepted
 > 实施状态：Partial
 > 适用范围：`apps/`、`packages/`、根级测试与运行配置；不含 `agents/`
-> 最后核验：2026-08-31
+> 最后核验：2026-12-24
 
 ## 1. 目标结构
 
@@ -15,7 +15,11 @@ apps/
 
 packages/
 ├── agent-harness/        # 通用 Agent 执行、MCP、session 与 telemetry 能力
-└── chalkboard/           # 可复用课件、播放、渲染和交互模块
+├── chalkboard/           # Chalk 跨端课堂契约、游标校验、归档规范化与确定性状态投影
+├── chalkboard-dsl/       # 课件 Slide/Scene/Action DSL 契约与 JSON Schema（自维护）
+├── chalkboard-geometry/  # SVG 路径与几何校验、损坏图形文本降级（自维护）
+├── chalkboard-renderer/  # React 幻灯片与元素渲染引擎（自维护，仅限浏览器端使用）
+└── chalkboard-generation/ # 通用课堂生成管线、JSON 修复、交互库映射与生成模板（自维护）
 
 tests/e2e/                # 跨 Web/API 的浏览器测试
 ```
@@ -29,10 +33,14 @@ tests/e2e/                # 跨 Web/API 的浏览器测试
 ```text
 apps/web  ──HTTP/SSE──> apps/api
 apps/api  ────────────> packages/agent-harness
-apps/api  ────────────> packages/chalkboard
-apps/web  ────────────> packages/chalkboard 的浏览器入口（需要时）
+apps/api  ────────────> packages/chalkboard / packages/chalkboard-generation
+apps/web  ────────────> packages/chalkboard / packages/chalkboard-renderer / packages/chalkboard-generation（/browser）
 apps/api  ──internal HTTP──> apps/rag-sidecar（LightRAG query/index）
 
+packages/chalkboard            ──> packages/chalkboard-dsl, packages/chalkboard-geometry
+packages/chalkboard-geometry   ──> packages/chalkboard-dsl
+packages/chalkboard-renderer   ──> packages/chalkboard-dsl, packages/chalkboard-geometry
+packages/chalkboard-generation ──> packages/chalkboard-dsl, packages/chalkboard-geometry
 packages/chalkboard ──> packages/agent-harness 的稳定公共接口（仅有真实需要时）
 ```
 
@@ -74,7 +82,7 @@ apps/rag-sidecar ──X──> apps/api 源码（只能使用版本化内部协
 - 页面、浏览器状态、表单和交互；
 - HTTP/SSE 客户端；
 - 加载、错误、空状态和可访问性；
-- 浏览器侧 Chalkboard 展示。
+- 浏览器侧 Chalkboard 展示与播放内核（`apps/web/src/features/chalkboard/playback/`，负责播放状态机、异步动作编排、动作执行器与浏览器游标缓存）。
 
 不负责：
 
@@ -106,20 +114,14 @@ apps/rag-sidecar ──X──> apps/api 源码（只能使用版本化内部协
 
 它不知道 Chalk 的 Fastify route、Drizzle schema、用户表、产品权限或对象存储。应用能力通过接口注入，例如已装配的 Pi LLM 能力、approval port、session repository 和工具集合。
 
-### `packages/chalkboard`
+### `packages/chalkboard` 及 `packages/chalkboard-*`
 
-负责可复用的课件模型、解析和校验、播放、渲染、交互及其内部确定性逻辑。它可以被 API、Web 或未来 worker 使用，但不能依赖任何 `apps/*` 路径。
+- `packages/chalkboard`：Chalk 跨端复用的课堂数据契约、解析和校验（`schema.ts`、`cursor.ts`、`slide-dsl.ts`）、归档 manifest 规范化（`import/classroom-package.ts`）、文档归一化（`document.ts`）以及确定性演示/白板状态投影（`presentation-state.ts`、`live-chalkboard.ts`）。可以被 API、Web 或未来 worker 使用，不依赖任何 `apps/*` 路径、React 或浏览器运行时。
+- `packages/chalkboard-dsl`、`packages/chalkboard-geometry`、`packages/chalkboard-renderer`、`packages/chalkboard-generation`：从 OpenMAIC `v1.7.0`（`9cb5e31d`，MIT）迁入并由 Chalk 自主维护的四层基础包（保留上游 `LICENSE` 与 `PROVENANCE.md`），分别承担 Slide/Action DSL、SVG 几何校验、React 舞台渲染器（仅 `apps/web` 消费）和通用课堂生成底座（`apps/api` 消费主入口，`apps/web` 仅消费 `/browser` 子路径）。
 
-当 Node 和浏览器入口产生真实差异时，优先通过 package subpath exports 隔离，例如：
+交互式课堂播放状态机、异步动作编排控制器与浏览器动作执行器位于 `apps/web/src/features/chalkboard/playback/`，通过 `@chalk/chalkboard` 消费跨端契约与游标校验规则。
 
-```text
-@chalk/chalkboard/core
-@chalk/chalkboard/compiler
-@chalk/chalkboard/runtime
-@chalk/chalkboard/react
-```
-
-在接口稳定和真实调用方出现前，不为目录整齐提前拆分新 package。
+当 Node 和浏览器入口产生真实差异时，优先通过 package subpath exports 隔离；在接口稳定和真实调用方出现前，不为目录整齐提前拆分新 package。
 
 ## 4. 导入规则
 
@@ -144,6 +146,5 @@ apps/rag-sidecar ──X──> apps/api 源码（只能使用版本化内部协
 
 当前缺口：
 
-- 主分支的 `@chalk/chalkboard` 仍接近空接口，另一 worktree 中存在大规模迁移实现，合并前需要先审查公开接口；
 - package 入口目前尚未统一区分 Node 与浏览器子路径；
 - 尚无自动化 dependency-boundary 检查，当前主要依靠评审和 TypeScript 构建。
