@@ -47,13 +47,12 @@ authored Discussion Action 触发，包含一个或多个顺序 Agent 发言，�
 真实学习者始终是 human participant，Transcript 中使用 `sender=student`；画像里的
 `role=student` 表示明确标注的 AI “课堂同伴”，必须以 Agent 名称发言，不得冒充真实学习者或代其作答。
 
-课堂讨论按 [ADR 0001](../adr/0001-langgraph-for-classroom-discussion.md) 使用 TypeScript LangGraph：
+课堂讨论按 [ADR 0004](../adr/0004-pi-agent-harness-for-classroom-discussion.md) 统一使用 Pi `@chalk/agent-harness` Director + Child 原生工具循环（已取代 ADR 0001 的 LangGraph）：
 
 ```text
-START -> Director -> Participant Agent -> Director
-                    ^                 |
-                    |---- next -------|
-Director -> awaiting student | completed
+Director (Pi AgentRuntime: call_agent / read_scene / cue_user / close_discussion)
+    └── call_agent ──▶ Participant Child (Pi AgentRuntime: wb_* / read_scene / spotlight)
+Director -> awaiting student (optional suggestions) | completed
 ```
 
 Director 只选择已验证的参与者 ID、`USER` 或 `END`。未被课堂文档授权的 ID、不可解析输出和超过轮次

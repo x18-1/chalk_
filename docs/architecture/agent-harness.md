@@ -10,7 +10,7 @@
 Chalk 无需启动 CLI。模型目录、密钥、owner、学生审批和教学 Prompt 由 API 管理。
 `packages/agent-harness` 实现 Pi 循环、会话接口、上下文策略和工具执行。Drizzle 只在 API 中使用。
 [Pi MCP 适配](../spec/agent-mcp-context7-design-spec.md) 保留网络策略和权限门，旧独立 SSE Transport 停用。
-Chat 仍用 SSE。课堂讨论遵守 [ADR 0001](../adr/0001-langgraph-for-classroom-discussion.md)。
+Chat 与课堂多 Agent 讨论均用 SSE 并统一遵守 [ADR 0004](../adr/0004-pi-agent-harness-for-classroom-discussion.md)。
 
 ## 一次请求经过哪些模块
 

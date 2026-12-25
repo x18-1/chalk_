@@ -17,7 +17,7 @@
 | 层 | 选择 | 说明 |
 |---|---|---|
 | 语言 | **TypeScript + Python LightRAG sidecar** | Chalk 业务和 DSL 仍为 TypeScript；Python 仅承载 LightRAG 原生索引/查询实现 |
-| Agent 运行时 | **pi-agent-core**；课堂多 Agent 讨论使用 **LangGraph.js** | 见第 3 节与 [ADR 0001](../adr/0001-langgraph-for-classroom-discussion.md) |
+| Agent 运行时 | **pi-agent-core**（含课堂多 Agent 讨论） | 见第 3 节与 [ADR 0004](../adr/0004-pi-agent-harness-for-classroom-discussion.md) |
 | 前端 | Next.js（App Router）+ React | 只负责页面、浏览器状态和 HTTP/SSE 客户端，不承载业务 API |
 | 后端 API | Fastify + TypeScript | 独立进程和部署单元；认证、业务 API、Agent 装配、SSE、上传和数据库访问集中在此 |
 | 客户端状态 | Zustand | |
@@ -57,11 +57,11 @@ LLM tool arguments
 | 直接生成渲染器代码 | 模型难以稳定表达几何约束；Geometry Agent 统一输出 GeoGebra 命令并由宿主逐条执行 |
 | Python 做主后端 | 跨语言边界会切入 Chalk 业务主链路；DSL 校验器会被迫写两遍。**不允许 Python 承载 Chalk 业务后端；仅允许 LightRAG 独立 sidecar 例外** |
 
-## 3. Agent 运行时：pi-agent 与课堂讨论 LangGraph
+## 3. Agent 运行时：统一 pi-agent-core 与 `@chalk/agent-harness`
 
 主工作区锁定 `@earendil-works/pi-agent-core`、`pi-ai`、`pi-telemetry` 和 `pi-mcp` 1.10.0。
 [Chalk Agent Harness](agent-harness.md) 负责运行生命周期、会话、上下文管理、审批、Skills 和可观测性。
-旧 `pi-agent-legacy` 0.84.1 仅用于读取既有 JSONL。课堂编排继续遵守 ADR 0001。
+旧 `pi-agent-legacy` 0.84.1 仅用于读取既有 JSONL。课堂多 Agent 讨论按 [ADR 0004](../adr/0004-pi-agent-harness-for-classroom-discussion.md) 统一由 `@chalk/agent-harness` 编排。
 
 | 能力 | 责任边界 |
 |---|---|
@@ -69,19 +69,11 @@ LLM tool arguments
 | 工具 | Chalk Registry 校验输入、权限、审批、超时和执行记录。Pi MCP 负责协议 |
 | Skills | Chalk 解析元数据、记录诊断、按 owner 和信任策略启用 |
 | 会话 | PostgreSQL 按序追加，学生历史和模型压缩上下文分开读取 |
-| 观测 | 每次 Chat 运行独立采集 Pi Span，保存经筛选的诊断数据 |
+| 观测 | 每次 Chat 与课堂讨论运行独立采集 Pi Span，保存经筛选的诊断数据 |
 
-### 课堂多 Agent 讨论例外
+### 课堂多 Agent 讨论编排（ADR 0004）
 
-Chalkboard 的在线多角色讨论使用锁定版本的 TypeScript LangGraph，把 Director 选择、参与 Agent
-发言、等待学生和结束条件表达成显式状态图。该例外只属于课堂讨论模块：通用 Chat、Tools、Skills、
-审批和子 Agent 仍由 `pi-agent-core` 承担。LangGraph 节点不直接装配 OpenAI、Anthropic 等
-LangChain Provider；它们通过一个薄的 Chalk adapter 复用 `@earendil-works/pi-ai` 的用户模型目录、
-凭据和模型选择。PostgreSQL 中 owner-scoped Discussion Session/Transcript 是恢复权威，LangGraph
-state 和浏览器状态都不是。决策背景见 [ADR 0001](../adr/0001-langgraph-for-classroom-discussion.md)。
-
-当前锁定版本为 `@langchain/core` `1.1.31`、`@langchain/langgraph` `1.2.2`，并通过 workspace
-override 锁定 LangGraph 的 checkpoint/sdk 传递依赖组合；版本原因和升级验证门禁记录在 ADR 0001。
+Chalkboard 的在线多角色讨论统一使用 `@chalk/agent-harness` 驱动 Director + Child 原生工具循环（`call_agent`、`read_scene`、`cue_user`、`close_discussion` 与原生 `wb_*`、`spotlight` 工具），彻底移除了历史 LangGraph 例外。模型目录、凭据与模型选择统一复用 `@earendil-works/pi-ai`；PostgreSQL 中 owner-scoped Discussion Session/Round/Message 与白板动作账本仍是唯一恢复权威。决策背景见 [ADR 0004](../adr/0004-pi-agent-harness-for-classroom-discussion.md)。
 
 ### 需要自己补
 

@@ -1,10 +1,10 @@
 # Chalk 基于 OpenMAIC v1.7.0 的分阶段升级计划
 
-> 文档状态：Accepted（执行中：Phase 1、Phase 2A、Phase 2B、Phase 3 已在 `feat/openmaic-v1.7-phase1-2` 完成验证）
+> 文档状态：Accepted（执行中：Phase 1–6A 已完成验证并合入 `main`，Phase 6B `render-service` 留待按需启用）
 > 适用范围：主仓库（`apps/web`、`apps/api`、`packages/chalkboard`、`packages/agent-harness`、可选 `render-service`）
 > Chalk 基线：`main@64b7347`
 > 参考基线：`.reference/OpenMAIC-latest`（`v1.7.0`，提交 `9cb5e31d`）
-> 最后核验：2026-12-24
+> 最后核验：2026-12-25
 
 ## 1. 升级背景与目标
 
@@ -184,7 +184,7 @@ Phase 6B  可选独立 render-service（MP4 导出 + 交互真机预检 + 白板
 
 ### Phase 4：ADR 0004 — 课堂多 Agent 讨论引擎迁移至 Pi `agent-harness`
 
-- **状态**：Pending
+- **状态**：Completed
 - **目标**：消除双套 Agent 编排栈，将课堂多 Agent 讨论从 LangGraph 迁移到 Chalk 现有的 Pi `@chalk/agent-harness`，对齐 OpenMAIC v1.2+ 的 Native 讨论架构并彻底移除 `@langchain/*` 依赖。
 - **范围与改动**：
   1. **架构决策与文档**：
@@ -211,7 +211,7 @@ Phase 6B  可选独立 render-service（MP4 导出 + 交互真机预检 + 白板
 
 ### Phase 5：课堂深度互动升级
 
-- **状态**：Pending
+- **状态**：Completed
 - **目标**：依托 Phase 2A 的标准 `<SlideCanvas>`、Phase 3 的统一学习壳和 Phase 4 的 Pi 讨论工具循环，补齐 OpenMAIC v1.1–v1.7 最核心的学生互动体验。
 - **范围与改动**：
   1. **指哪问哪（Element Reference）**：
@@ -235,7 +235,7 @@ Phase 6B  可选独立 render-service（MP4 导出 + 交互真机预检 + 白板
 
 ### Phase 6A：多格式导出与 PPTX 导入（`@openmaic/exporter` + `@openmaic/importer`）
 
-- **状态**：Pending
+- **状态**：Completed
 - **目标**：补齐课堂离线复用与外部课件导入能力，同时保持 `.chalk.zip` 原生归档与 owner 权限边界。
 - **范围与改动**：
   1. **多格式导出（`@openmaic/exporter@0.1.2`）**：
@@ -283,13 +283,13 @@ Phase 6B  可选独立 render-service（MP4 导出 + 交互真机预检 + 白板
 
 | 阶段 | 状态 | 分支 / Worktree | 合入提交 |
 |---|---|---|---|
-| Phase 1：播放内核迁回 `apps/web` | Completed | `feat/openmaic-v1.7-phase1-2` | 待提交 |
-| Phase 2A：自维护 `chalkboard-dsl` + `geometry` + `renderer` | Completed | `feat/openmaic-v1.7-phase1-2` | 待提交 |
-| Phase 2B：自维护 `chalkboard-generation` + 本地交互库 | Completed | `feat/openmaic-v1.7-phase1-2` | 待提交 |
-| Phase 3：LLM-first 统一学习工作区 | Completed | `feat/openmaic-v1.7-phase1-2` | 待提交 |
-| Phase 4：ADR 0004（讨论迁 Pi） | Pending | 待创建 | — |
-| Phase 5：课堂深度互动升级 | Pending | 待创建 | — |
-| Phase 6A：多格式导出 + PPTX 导入 | Pending | 待创建 | — |
+| Phase 1：播放内核迁回 `apps/web` | Completed | `main` | `c15731c` |
+| Phase 2A：自维护 `chalkboard-dsl` + `geometry` + `renderer` | Completed | `main` | `c15731c` |
+| Phase 2B：自维护 `chalkboard-generation` + 本地交互库 | Completed | `main` | `8f7dde1` |
+| Phase 3：LLM-first 统一学习工作区 | Completed | `main` | `02ad815` |
+| Phase 4：ADR 0004（讨论迁 Pi） | Completed | `main` | `9f58147` |
+| Phase 5：课堂深度互动升级 | Completed | `main` | `9f58147` / `304a9a1` |
+| Phase 6A：多格式导出 + PPTX 导入 | Completed | `main` | `9f58147` / `304a9a1` |
 | Phase 6B：可选 `render-service` | Pending | 待创建 | — |
 
 治理要求：

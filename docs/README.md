@@ -39,7 +39,8 @@
 | Chalkboard V1 内容生成 | [spec/chalkboard-v1-generation.md](spec/chalkboard-v1-generation.md) | Accepted |
 | Chalkboard V3 渐进式课堂生成 | [spec/chalkboard-v3-generation.md](spec/chalkboard-v3-generation.md) | Accepted；稳定 Classroom 入口、最多 10 个课堂 Run 并发、单课堂逐 Scene、媒体门禁与显式发布；不含 PBL |
 | Chalkboard V3 课堂讨论 | [spec/chalkboard-v3-discussion.md](spec/chalkboard-v3-discussion.md) | Accepted；V3 第二个纵向切片 |
-| 课堂讨论 LangGraph 决策 | [adr/0001-langgraph-for-classroom-discussion.md](adr/0001-langgraph-for-classroom-discussion.md) | Accepted |
+| 课堂讨论 LangGraph 决策 | [adr/0001-langgraph-for-classroom-discussion.md](adr/0001-langgraph-for-classroom-discussion.md) | Superseded by ADR 0004；已由 Pi `@chalk/agent-harness` 取代 |
+| 课堂讨论迁至 Pi Agent Harness | [adr/0004-pi-agent-harness-for-classroom-discussion.md](adr/0004-pi-agent-harness-for-classroom-discussion.md) | Accepted；取代 ADR 0001，课堂多 Agent 讨论统一使用 Pi `@chalk/agent-harness` 与原生白板/课堂工具，移除 `@langchain/*` |
 | Chalkboard 教学内核与领域插件边界 | [adr/0002-chalkboard-teaching-kernel-and-domain-plugins.md](adr/0002-chalkboard-teaching-kernel-and-domain-plugins.md) | Accepted；保持 `Scene -> Action`，Beat/Checkpoint 暂不引入 |
 | DeepTutor 风格学习记忆 | [adr/0003-deeptutor-style-memory.md](adr/0003-deeptutor-style-memory.md) | Accepted + Partial；L1/L2/L3、owner DAL、读写工具、受限 consolidation、后台 worker 和 memory 集成测试已实现；完整对象存储集成与运行审计仍有缺口 |
 | Python LightRAG 在线检索 sidecar | [adr/0003-python-lightrag-retrieval-sidecar.md](adr/0003-python-lightrag-retrieval-sidecar.md) | Accepted；LightRAG-only，Python 仅负责受控内部索引/查询，TS 负责业务与授权 |
@@ -50,6 +51,7 @@
 | API 后端分层 | [architecture/backend-layers.md](architecture/backend-layers.md) | Accepted |
 | Prompt 管理 | [architecture/prompts.md](architecture/prompts.md) | Accepted + Documented；新 Prompt 立即遵守，既有内联 Prompt 随所属能力迁移 |
 | 第三方集成边界 | [architecture/third-party-integrations.md](architecture/third-party-integrations.md) | Accepted |
+| 第三方开源许可证合规声明 | [compliance/third-party-licenses.md](compliance/third-party-licenses.md) | Accepted；记录 `@openmaic/exporter` 内置 `mathml2omml`（LGPL-3.0-or-later）、`@openmaic/importer` 与 `docx` 合规信息 |
 | Chat Agent 运行时 | [architecture/agent-harness.md](architecture/agent-harness.md) | Accepted + Partial，覆盖运行生命周期、上下文管理、跨端重连和中断检测，尚未支持进程崩溃后接续执行 |
 | Agent Tools 契约 | [architecture/tools.md](architecture/tools.md) | Draft；基础层、上传 `read_resource`、MCP 专用 `read_mcp_resource`、Skill Read tool 已实现，知识库/Web adapter 待后续阶段 |
 | Tools 基础能力 | [spec/tools-foundation-spec.md](spec/tools-foundation-spec.md) | Draft；核心 runtime、统一 Read facade 和 MinIO 集成验证已实现，更多资源 adapter 待后续阶段 |

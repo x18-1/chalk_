@@ -1,6 +1,6 @@
 # ADR 0001：课堂多 Agent 讨论使用 LangGraph
 
-> 状态：Accepted
+> 状态：Superseded by [ADR 0004](0004-pi-agent-harness-for-classroom-discussion.md)（2026-12-24 已被 Pi `@chalk/agent-harness` 取代）
 > 决策日期：2026-08-27
 > 适用范围：Chalkboard 课堂 Discussion Session
 
