@@ -252,7 +252,15 @@ describe('Classroom Discussion HTTP/SSE boundary', () => {
       method: 'POST',
       url: `/classroom-discussions/${discussionId}/rounds/stream`,
       headers: { cookie: cookies.get('user'), accept: 'text/event-stream' },
-      payload: { message: '我还是不懂，能用天平解释吗？' },
+      payload: {
+        message: '我还是不懂，能用天平解释吗？',
+        elementReference: {
+          kind: 'slide_element',
+          sceneId: 'discussion-stage-scene-1',
+          elementId: 'balance-rule',
+          label: '文字 · 等式两边同时减去 3',
+        },
+      },
     });
     expect(streamed.statusCode).toBe(200);
     expect(streamed.headers['content-type']).toBe('text/event-stream; charset=utf-8');
@@ -276,6 +284,7 @@ describe('Classroom Discussion HTTP/SSE boundary', () => {
     expect(participantPrompts).toEqual(expect.arrayContaining([
       expect.stringContaining('等式两边同时减去 3，平衡保持不变。'),
       expect.stringContaining('Teaching actions reached at this position'),
+      expect.stringContaining('server_verified_slide_snapshot'),
       expect.stringContaining('x + 3 = 7'),
     ]));
 
@@ -366,6 +375,32 @@ describe('Classroom Discussion HTTP/SSE boundary', () => {
     });
     expect(current.statusCode).toBe(200);
     expect(current.json()).toEqual({ discussion: null });
+
+    const listed = await app.inject({
+      method: 'GET',
+      url: `/classroom-discussions?kind=learning_session&id=${completed.json().discussion.target.id}`,
+      headers: { cookie: cookies.get('user') },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().discussions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: formalDiscussionId,
+          status: 'completed',
+          sceneId: 'discussion-stage-scene-1',
+          messages: expect.arrayContaining([
+            expect.objectContaining({ sender: 'student', content: '请停止这一轮' }),
+          ]),
+        }),
+      ]),
+    );
+
+    const foreignList = await app.inject({
+      method: 'GET',
+      url: `/classroom-discussions?kind=learning_session&id=${completed.json().discussion.target.id}`,
+      headers: { cookie: cookies.get('admin') },
+    });
+    expect(foreignList.statusCode).toBe(404);
   });
 
   it('binds a draft discussion to one owned completed Scene Generation Run', async () => {

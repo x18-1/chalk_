@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 
 import type { Database } from '../client';
 import { AuthRequiredError, OwnershipError } from '../errors';
@@ -32,6 +32,18 @@ function targetCondition(userId: string, target: DiscussionTarget, sceneId: stri
         eq(classroomDiscussionSessions.userId, userId),
         eq(classroomDiscussionSessions.generationRunId, target.id),
         eq(classroomDiscussionSessions.sceneId, sceneId),
+      );
+}
+
+function targetOwnerCondition(userId: string, target: DiscussionTarget) {
+  return target.kind === 'learning_session'
+    ? and(
+        eq(classroomDiscussionSessions.userId, userId),
+        eq(classroomDiscussionSessions.learningSessionId, target.id),
+      )
+    : and(
+        eq(classroomDiscussionSessions.userId, userId),
+        eq(classroomDiscussionSessions.generationRunId, target.id),
       );
 }
 
@@ -181,6 +193,63 @@ export function createClassroomDiscussionsDal(db: Database) {
         .orderBy(desc(classroomDiscussionSessions.updatedAt))
         .limit(1);
       return rows[0] ?? null;
+    },
+
+    async verifyTargetOwner(userId: string, target: DiscussionTarget) {
+      requireUserId(userId);
+      if (target.kind === 'learning_session') {
+        const rows = await db
+          .select({ id: classroomLearningSessions.id })
+          .from(classroomLearningSessions)
+          .where(and(
+            eq(classroomLearningSessions.id, target.id),
+            eq(classroomLearningSessions.userId, userId),
+          ))
+          .limit(1);
+        if (!rows[0]) throw new OwnershipError('learning session', target.id);
+        return;
+      }
+      const rows = await db
+        .select({ id: classroomGenerationRuns.id })
+        .from(classroomGenerationRuns)
+        .where(and(
+          eq(classroomGenerationRuns.id, target.id),
+          eq(classroomGenerationRuns.userId, userId),
+        ))
+        .limit(1);
+      if (!rows[0]) throw new OwnershipError('classroom generation run', target.id);
+    },
+
+    async listByTarget(userId: string, target: DiscussionTarget) {
+      requireUserId(userId);
+      await this.verifyTargetOwner(userId, target);
+      const sessions = await db
+        .select()
+        .from(classroomDiscussionSessions)
+        .where(targetOwnerCondition(userId, target))
+        .orderBy(desc(classroomDiscussionSessions.createdAt))
+        .limit(50);
+      if (sessions.length === 0) return [];
+      const chronological = [...sessions].reverse();
+      const sessionIds = chronological.map((row) => row.id);
+      const messages = await db
+        .select()
+        .from(classroomDiscussionMessages)
+        .where(and(
+          eq(classroomDiscussionMessages.userId, userId),
+          inArray(classroomDiscussionMessages.discussionId, sessionIds),
+        ))
+        .orderBy(asc(classroomDiscussionMessages.sequence));
+      const messagesBySession = new Map<string, typeof messages>();
+      for (const message of messages) {
+        const list = messagesBySession.get(message.discussionId);
+        if (list) list.push(message);
+        else messagesBySession.set(message.discussionId, [message]);
+      }
+      return chronological.map((session) => ({
+        session,
+        messages: messagesBySession.get(session.id) ?? [],
+      }));
     },
 
     async get(userId: string, discussionId: string) {

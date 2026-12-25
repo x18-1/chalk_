@@ -8,6 +8,8 @@ export const PROMPT_IDS = {
   CLASSROOM_AGENT_PROFILES: 'classroom-agent-profiles',
   CLASSROOM_DISCUSSION_DIRECTOR: 'classroom-discussion-director',
   CLASSROOM_DISCUSSION_PARTICIPANT: 'classroom-discussion-participant',
+  CLASSROOM_DISCUSSION_PI_DIRECTOR: 'classroom-discussion-pi-director',
+  CLASSROOM_DISCUSSION_PI_PARTICIPANT: 'classroom-discussion-pi-participant',
 } as const;
 
 export type PromptId = typeof PROMPT_IDS[keyof typeof PROMPT_IDS];
@@ -49,6 +51,27 @@ export type PromptVariables = {
     chalkboardGuidelines: string;
     discussionContextSection: string;
     lengthGuidelines: string;
+  };
+  [PROMPT_IDS.CLASSROOM_DISCUSSION_PI_DIRECTOR]: {
+    agentList: string;
+    courseOutline: string;
+    discussionSection: string;
+    whiteboardSection: string;
+    sessionType: string;
+    routingRule1: string;
+    maxAgentTurns: number;
+    maxDelegations: number;
+  };
+  [PROMPT_IDS.CLASSROOM_DISCUSSION_PI_PARTICIPANT]: {
+    agentName: string;
+    persona: string;
+    roleGuideline: string;
+    peerContext: string;
+    languageConstraint: string;
+    availableTools: string;
+    whiteboardGuidance: string;
+    lengthGuidelines: string;
+    requestContext: string;
   };
 };
 
@@ -154,6 +177,49 @@ export const promptRegistry = {
       sourceFile: 'lib/prompts/templates/agent-system/system.md',
       sourceHash: '7da837b795d1d6bb6d3cbc029c3323ef2700384ddacf93ad8b1af4ab8e8ae63e',
       reason: 'Chalk now exposes the same interleaved text/action envelope and wb_* capabilities, but keeps its shorter discussion role and response guidance plus strict server-side action validation.',
+    },
+  },
+  [PROMPT_IDS.CLASSROOM_DISCUSSION_PI_DIRECTOR]: {
+    id: PROMPT_IDS.CLASSROOM_DISCUSSION_PI_DIRECTOR,
+    variables: [
+      'agentList',
+      'courseOutline',
+      'discussionSection',
+      'whiteboardSection',
+      'sessionType',
+      'routingRule1',
+      'maxAgentTurns',
+      'maxDelegations',
+    ],
+    user: false,
+    adaptedFrom: {
+      sourceRepository: 'OpenMAIC',
+      sourceCommit: '9cb5e31dc70e237949d2921dc57590efec0607f4',
+      sourceFile: 'lib/chat/pi/prompts.ts',
+      sourceHash: 'd23886930ba5e66658a53744cd1676d0bb9302741c17d6e612384ac840c207cb',
+      reason: 'Faithfully ported from OpenMAIC v1.7.0 buildDirectorPrompt; maps terminal tool close_session -> close_discussion and cue_user.options -> cue_user.suggestions to preserve Chalk SSE/tool contract.',
+    },
+  },
+  [PROMPT_IDS.CLASSROOM_DISCUSSION_PI_PARTICIPANT]: {
+    id: PROMPT_IDS.CLASSROOM_DISCUSSION_PI_PARTICIPANT,
+    variables: [
+      'agentName',
+      'persona',
+      'roleGuideline',
+      'peerContext',
+      'languageConstraint',
+      'availableTools',
+      'whiteboardGuidance',
+      'lengthGuidelines',
+      'requestContext',
+    ],
+    user: false,
+    adaptedFrom: {
+      sourceRepository: 'OpenMAIC',
+      sourceCommit: '9cb5e31dc70e237949d2921dc57590efec0607f4',
+      sourceFile: 'lib/chat/pi/prompts.ts',
+      sourceHash: 'd23886930ba5e66658a53744cd1676d0bb9302741c17d6e612384ac840c207cb',
+      reason: 'Faithfully ported from OpenMAIC v1.7.0 buildNativeChildPrompt + buildSmartWhiteboardGuidelines + buildRoleGuideline + buildLengthGuidelines, adapted to Chalk Live Chalkboard tool schemas.',
     },
   },
 } as const satisfies { [Id in PromptId]: PromptDefinition<Id> };

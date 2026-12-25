@@ -41,7 +41,7 @@ describe('Prompt module interface', () => {
 
   it('keeps every Chalk-owned execution template structurally paired with its Chinese review copy', () => {
     expect(validatePromptRegistry()).toEqual({
-      promptCount: 9,
+      promptCount: 11,
       snippetCount: 0,
     });
   });
@@ -122,6 +122,49 @@ describe('Prompt module interface', () => {
     expect(participant.system).toContain('# Live Chalkboard');
     expect(participant.system).toContain('# Output Format');
     expect(participant.system).not.toMatch(/\{\{[^}]+\}\}/);
+
+    expect(promptRegistry[PROMPT_IDS.CLASSROOM_DISCUSSION_PI_DIRECTOR].adaptedFrom).toMatchObject({
+      sourceRepository: 'OpenMAIC',
+      sourceCommit: '9cb5e31dc70e237949d2921dc57590efec0607f4',
+      sourceFile: 'lib/chat/pi/prompts.ts',
+    });
+    expect(promptRegistry[PROMPT_IDS.CLASSROOM_DISCUSSION_PI_PARTICIPANT].adaptedFrom).toMatchObject({
+      sourceRepository: 'OpenMAIC',
+      sourceCommit: '9cb5e31dc70e237949d2921dc57590efec0607f4',
+      sourceFile: 'lib/chat/pi/prompts.ts',
+    });
+
+    const piDirector = buildPrompt(PROMPT_IDS.CLASSROOM_DISCUSSION_PI_DIRECTOR, {
+      agentList: '- id: "teacher", name: "林老师", role: teacher, priority: 10',
+      courseOutline: '- order=1, sceneId="scene_1", type=slide, title="等式像天平" [CURRENT]',
+      sessionType: 'qa',
+      routingRule1: "1. The teacher (role: teacher, highest priority) should usually speak first to address the user's question or topic.",
+      discussionSection: '\n# Discussion Context\nTopic: "移项"\n',
+      whiteboardSection: '\n# Live Chalkboard\nCLOSED\n',
+      maxDelegations: 8,
+      maxAgentTurns: 3,
+    });
+    expect(piDirector.system).toContain('# Terminal Tool Policy');
+    expect(piDirector.system).toContain('call_agent');
+    expect(piDirector.system).toContain('cue_user');
+    expect(piDirector.system).toContain('close_discussion');
+    expect(piDirector.system).not.toMatch(/\{\{[^}]+\}\}/);
+
+    const piParticipant = buildPrompt(PROMPT_IDS.CLASSROOM_DISCUSSION_PI_PARTICIPANT, {
+      agentName: '林老师',
+      persona: '耐心引导。',
+      roleGuideline: 'Your role in this classroom: LEAD TEACHER.',
+      peerContext: '',
+      languageConstraint: 'For live dialogue, match the language of the student.',
+      availableTools: '- wb_open\n- wb_draw_latex\n- spotlight',
+      whiteboardGuidance: '# Smart Visual Teaching\nSlide priority override',
+      lengthGuidelines: '- Keep your TOTAL visible speech around 1-2 short sentences.',
+      requestContext: 'Current scene: "等式像天平" (slide, id: scene_1)',
+    });
+    expect(piParticipant.system).toContain('# Native response contract (CRITICAL)');
+    expect(piParticipant.system).toContain('wb_draw_latex');
+    expect(piParticipant.system).toContain('Slide priority override');
+    expect(piParticipant.system).not.toMatch(/\{\{[^}]+\}\}/);
   });
 
   it('delegates classroom generation prompts cleanly to locked @openmaic/generation@0.3.39', () => {

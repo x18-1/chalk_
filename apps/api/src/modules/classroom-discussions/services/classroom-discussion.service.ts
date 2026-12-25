@@ -14,12 +14,17 @@ import {
 import { ApiError } from '../../../http/errors';
 import { PROMPT_IDS } from '../../../prompts';
 import {
-  runClassroomDiscussionGraph,
+  buildRoundTransientEvidence,
+  type DiscussionElementReferenceInput,
+  type DiscussionInteractiveStateInput,
+} from './classroom-discussion-context';
+import {
+  runClassroomDiscussion,
   type ClassroomDiscussionModel,
-  type DiscussionGraphEvent,
+  type DiscussionEngineEvent,
   type DiscussionParticipant,
   type DiscussionTranscriptMessage,
-} from './classroom-discussion.graph';
+} from './classroom-discussion-engine';
 
 export type ClassroomDiscussionEvent =
   | { type: 'round_started'; roundId: string }
@@ -42,7 +47,7 @@ export type ClassroomDiscussionEvent =
       action: Action;
     }
   | { type: 'message_completed'; roundId: string; message: ReturnType<typeof projectMessage> }
-  | { type: 'awaiting_student'; roundId: string; fromAgentId?: string }
+  | { type: 'awaiting_student'; roundId: string; fromAgentId?: string; suggestions?: string[] }
   | { type: 'round_completed'; roundId: string; status: 'completed' | 'aborted' };
 
 export type ClassroomDiscussionRun = {
@@ -124,6 +129,16 @@ export class ClassroomDiscussionService {
     return this.get(userId, row.id);
   }
 
+  async list(userId: string, target: DiscussionTarget) {
+    const entries = await this.discussions.listByTarget(userId, target);
+    return {
+      discussions: entries.map(({ session, messages }) => ({
+        ...projectSession(session),
+        messages: messages.map(projectMessage),
+      })),
+    };
+  }
+
   async get(userId: string, discussionId: string) {
     const result = await this.discussions.get(userId, discussionId);
     return {
@@ -134,7 +149,20 @@ export class ClassroomDiscussionService {
     };
   }
 
-  async createRound(userId: string, discussionId: string, input: { message?: string }) {
+  async createRound(
+    userId: string,
+    discussionId: string,
+    input: {
+      message?: string;
+      elementReference?: DiscussionElementReferenceInput;
+      interactiveState?: DiscussionInteractiveStateInput;
+    },
+  ) {
+    // Capability pre-check before claiming a round lease or opening SSE so models
+    // without native tool calling fail fast with HTTP 400.
+    const resolvedPiLlm = this.model.resolvePiLlm
+      ? await this.model.resolvePiLlm(userId)
+      : undefined;
     const started = await this.discussions.startRound(userId, discussionId, this.instanceId, input.message);
     if (started.conflict) {
       throw new ApiError(409, 'A classroom discussion round is already running', 'CLASSROOM_DISCUSSION_ROUND_ACTIVE');
@@ -159,6 +187,16 @@ export class ClassroomDiscussionService {
       session.entryCursor,
       transcript.messages.flatMap(messageActions),
     );
+    const transientEvidence = buildRoundTransientEvidence({
+      document: classroomContext.document,
+      sceneId: session.sceneId,
+      liveChalkboard,
+      ...(input.elementReference ? { elementReference: input.elementReference } : {}),
+      ...(input.interactiveState ? { interactiveState: input.interactiveState } : {}),
+    });
+    const roundStateContext = transientEvidence
+      ? `${stateContext}\n\n${transientEvidence}`
+      : stateContext;
 
     return {
       abort: () => {
@@ -176,7 +214,7 @@ export class ClassroomDiscussionService {
         } | null = null;
         await listener({ type: 'round_started', roundId: round.id });
 
-        const handleGraphEvent = async (event: DiscussionGraphEvent) => {
+        const handleEngineEvent = async (event: DiscussionEngineEvent) => {
           if (event.type === 'agent_started') {
             const message = await this.discussions.startAgentMessage(userId, {
               discussionId,
@@ -264,6 +302,7 @@ export class ClassroomDiscussionService {
             type: 'awaiting_student',
             roundId: round.id,
             ...(event.fromAgentId ? { fromAgentId: event.fromAgentId } : {}),
+            ...(event.suggestions && event.suggestions.length > 0 ? { suggestions: event.suggestions } : {}),
           });
         };
 
@@ -278,29 +317,33 @@ export class ClassroomDiscussionService {
         }, 1_000);
         heartbeat.unref();
         try {
-          const graph = await runClassroomDiscussionGraph({
+          const result = await runClassroomDiscussion({
             userId,
             participants,
             messages: transcript.messages.map(toGraphMessage),
             topic: session.topic,
             ...(session.prompt ? { prompt: session.prompt } : {}),
             ...(session.triggerAgentId ? { triggerAgentId: session.triggerAgentId } : {}),
-            stateContext,
+            stateContext: roundStateContext,
+            ...(transientEvidence ? { transientEvidence } : {}),
+            document: classroomContext.document,
+            sceneId: session.sceneId,
             liveChalkboard,
             model: this.model,
+            resolvedPiLlm,
             signal: controller.signal,
-            emit: handleGraphEvent,
+            emit: handleEngineEvent,
           });
           await this.discussions.finishRound(userId, {
             discussionId,
             roundId: round.id,
             status: 'completed',
-            directorPromptId: PROMPT_IDS.CLASSROOM_DISCUSSION_DIRECTOR,
-            directorPromptRevision: graph.directorPromptRevision ?? undefined,
-            participantPromptId: PROMPT_IDS.CLASSROOM_DISCUSSION_PARTICIPANT,
-            participantPromptRevision: graph.participantPromptRevision ?? undefined,
-            modelProviderId: graph.modelProviderId ?? undefined,
-            modelId: graph.modelId ?? undefined,
+            directorPromptId: result.directorPromptId,
+            directorPromptRevision: result.directorPromptRevision ?? undefined,
+            participantPromptId: result.participantPromptId,
+            participantPromptRevision: result.participantPromptRevision ?? undefined,
+            modelProviderId: result.modelProviderId ?? undefined,
+            modelId: result.modelId ?? undefined,
             runnerId: this.instanceId,
           });
           await listener({ type: 'round_completed', roundId: round.id, status: 'completed' });
@@ -323,13 +366,22 @@ export class ClassroomDiscussionService {
             }).catch(() => undefined);
           }
           const aborted = controller.signal.aborted || isAbortError(error);
+          const errorCode = aborted
+            ? 'ABORTED'
+            : error instanceof ApiError
+              ? error.code
+              : 'CLASSROOM_DISCUSSION_FAILED';
           await this.discussions.finishRound(userId, {
             discussionId,
             roundId: round.id,
             status: aborted ? 'aborted' : 'failed',
-            directorPromptId: PROMPT_IDS.CLASSROOM_DISCUSSION_DIRECTOR,
-            participantPromptId: PROMPT_IDS.CLASSROOM_DISCUSSION_PARTICIPANT,
-            errorCode: aborted ? 'ABORTED' : 'CLASSROOM_DISCUSSION_FAILED',
+            directorPromptId: resolvedPiLlm
+              ? PROMPT_IDS.CLASSROOM_DISCUSSION_PI_DIRECTOR
+              : PROMPT_IDS.CLASSROOM_DISCUSSION_DIRECTOR,
+            participantPromptId: resolvedPiLlm
+              ? PROMPT_IDS.CLASSROOM_DISCUSSION_PI_PARTICIPANT
+              : PROMPT_IDS.CLASSROOM_DISCUSSION_PARTICIPANT,
+            errorCode,
             runnerId: this.instanceId,
           }).catch(() => undefined);
           if (aborted) {

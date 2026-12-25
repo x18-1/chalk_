@@ -54,7 +54,7 @@ import { registerClassroomDiscussionRoutes } from './modules/classroom-discussio
 import {
   ClassroomDiscussionService,
 } from './modules/classroom-discussions/services/classroom-discussion.service';
-import type { ClassroomDiscussionModel } from './modules/classroom-discussions/services/classroom-discussion.graph';
+import type { ClassroomDiscussionModel } from './modules/classroom-discussions/services/classroom-discussion-engine';
 import { piClassroomDiscussionModel } from './providers/llm/classroom-discussion-model';
 import { registerMemoryRoutes } from './modules/memory/routes';
 import { MemoryService } from './modules/memory/services/memory.service';

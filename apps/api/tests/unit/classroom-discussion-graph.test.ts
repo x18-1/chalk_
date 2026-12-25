@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  runClassroomDiscussionGraph,
+  runClassroomDiscussion,
   type ClassroomDiscussionModel,
   type DiscussionParticipant,
-} from '../../src/modules/classroom-discussions/services/classroom-discussion.graph';
+} from '../../src/modules/classroom-discussions/services/classroom-discussion-engine';
 
 const participants: DiscussionParticipant[] = [
   { id: 'teacher', name: '林老师', role: 'teacher', persona: '负责主讲。' },
@@ -27,7 +27,7 @@ function fixtureModel(spokenBy: string[]): ClassroomDiscussionModel {
 describe('classroom discussion graph', () => {
   it('uses the authored trigger Agent for the first Session round', async () => {
     const spokenBy: string[] = [];
-    await runClassroomDiscussionGraph({
+    await runClassroomDiscussion({
       userId: 'user-1',
       participants,
       messages: [],
@@ -42,7 +42,7 @@ describe('classroom discussion graph', () => {
 
   it('fails closed to the teacher when a trigger Agent is not in the classroom', async () => {
     const spokenBy: string[] = [];
-    await runClassroomDiscussionGraph({
+    await runClassroomDiscussion({
       userId: 'user-1',
       participants,
       messages: [],
@@ -64,7 +64,7 @@ describe('classroom discussion graph', () => {
       providerId: 'fixture',
       modelId: 'director',
     });
-    await runClassroomDiscussionGraph({
+    await runClassroomDiscussion({
       userId: 'user-1',
       participants,
       messages: [
@@ -88,7 +88,7 @@ describe('classroom discussion graph', () => {
       directorCalls += 1;
       return { text: '{"next_agent":"teacher"}', providerId: 'fixture', modelId: 'director' };
     };
-    await runClassroomDiscussionGraph({
+    await runClassroomDiscussion({
       userId: 'user-1',
       participants,
       messages: [
@@ -116,7 +116,7 @@ describe('classroom discussion graph', () => {
         modelId: 'director',
       };
     };
-    await runClassroomDiscussionGraph({
+    await runClassroomDiscussion({
       userId: 'user-1',
       participants,
       messages: [
@@ -141,7 +141,7 @@ describe('classroom discussion graph', () => {
       yield { type: 'done' as const, providerId: 'fixture', modelId: 'participant' };
     };
 
-    await runClassroomDiscussionGraph({
+    await runClassroomDiscussion({
       userId: 'user-1',
       participants,
       messages: [],
@@ -185,7 +185,7 @@ describe('classroom discussion graph', () => {
     };
     const events: string[] = [];
 
-    const result = await runClassroomDiscussionGraph({
+    const result = await runClassroomDiscussion({
       userId: 'user-1',
       participants,
       messages: [],

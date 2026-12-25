@@ -9,6 +9,7 @@ import {
   classroomDiscussionRoundSchema,
   createClassroomDiscussionSchema,
   currentClassroomDiscussionSchema,
+  listClassroomDiscussionsSchema,
 } from './schemas';
 import type { ClassroomDiscussionService } from './services/classroom-discussion.service';
 
@@ -42,6 +43,12 @@ export function registerClassroomDiscussionRoutes(
       ...(input.entryCursor ? { entryCursor: input.entryCursor } : {}),
     });
     return reply.code(result.created ? 201 : 200).send(result);
+  });
+
+  app.get('/classroom-discussions', async (request) => {
+    const user = await auth.requireUser(request);
+    const input = listClassroomDiscussionsSchema.parse(request.query);
+    return discussions.list(user.id, { kind: input.kind, id: input.id });
   });
 
   app.get('/classroom-discussions/current', async (request) => {

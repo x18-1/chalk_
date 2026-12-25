@@ -1,14 +1,53 @@
+import type { Api, Model } from '@earendil-works/pi-ai';
+
 import { ApiError } from '../../http/errors';
-import type { ClassroomDiscussionModel } from '../../modules/classroom-discussions/services/classroom-discussion.graph';
+import type { ClassroomDiscussionModel } from '../../modules/classroom-discussions/services/classroom-discussion-engine';
 import { createDiscussionOutputParser } from '../../modules/classroom-discussions/services/classroom-discussion-output';
 import { selectModel } from '../../agent/runtime-manager';
 
 type SelectDiscussionModel = typeof selectModel;
 
+const NON_TOOL_CALLING_MODEL_ID_PATTERN =
+  /^(?:o1-mini|o1-preview|o1-2024-09-12|whisper|tts-|dall-e|gpt-image|text-embedding|embedding|rerank|babbage|davinci)/i;
+
+const UNSUPPORTED_TOOLS_ERROR_PATTERN =
+  /(?:does not support|not supported|unsupported)[^.\n]*(?:tool|function[_ ]call)|(?:tool|function[_ ]call)[^.\n]*(?:not supported|unsupported)/i;
+
+export function assertDiscussionModelSupportsToolCalling(model: Model<Api>) {
+  const metadata = model as Model<Api> & { type?: string; supportsTools?: boolean };
+  const unsupportedType = typeof metadata.type === 'string' && metadata.type !== 'chat';
+  const explicitlyDisabled = metadata.supportsTools === false;
+  const knownNonToolModel = NON_TOOL_CALLING_MODEL_ID_PATTERN.test(model.id);
+
+  if (unsupportedType || explicitlyDisabled || knownNonToolModel) {
+    throw new ApiError(
+      400,
+      `当前模型 ${model.provider}/${model.id} 不支持原生工具调用（Tool Calling），无法运行多 Agent 课堂讨论。请切换支持工具调用的对话模型后重试。`,
+      'CLASSROOM_DISCUSSION_MODEL_TOOLS_UNSUPPORTED',
+    );
+  }
+}
+
+export function isUnsupportedToolsProviderError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return UNSUPPORTED_TOOLS_ERROR_PATTERN.test(message);
+}
+
 export function createPiClassroomDiscussionModel(
   selectDiscussionModel: SelectDiscussionModel = selectModel,
 ): ClassroomDiscussionModel {
   return {
+    async resolvePiLlm(userId) {
+      const { catalog, model } = await selectDiscussionModel(userId);
+      const llm = await catalog.resolveSelection(model);
+      assertDiscussionModelSupportsToolCalling(llm.model);
+      return {
+        llm,
+        providerId: model.providerId,
+        modelId: model.modelId,
+      };
+    },
+
     async complete(userId, input) {
       const { catalog, model } = await selectDiscussionModel(userId);
       const selected = await catalog.resolveModel(model);
