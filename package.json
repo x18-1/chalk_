@@ -14,7 +14,7 @@
     "typecheck": "turbo run typecheck",
     "typecheck:evals": "tsc --noEmit -p evals/tsconfig.json",
     "test:e2e": "playwright test",
-    "test:e2e:chalkboard": "playwright test tests/e2e/chalkboard.spec.ts tests/e2e/chalkboard-navigation.spec.ts tests/e2e/chalkboard-hardening.spec.ts",
+    "test:e2e:chalkboard": "playwright test tests/e2e/chalkboard.spec.ts tests/e2e/chalkboard-navigation.spec.ts tests/e2e/chalkboard-hardening.spec.ts tests/e2e/chalkboard-phase5-6a.spec.ts",
     "test:e2e:hardening": "playwright test tests/e2e/chalkboard-hardening.spec.ts",
     "eval:chalkboard-v3": "tsx evals/chalkboard-v3/run.ts",
     "eval:chalkboard:orchestration": "tsx evals/chalkboard/orchestration/run.ts",

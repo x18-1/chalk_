@@ -6,6 +6,10 @@ import type { SceneView } from "@chalk/chalkboard";
 
 import type { SidebarClassroom } from "../../../components/app-sidebar";
 import { SlideCanvas } from "../../chalkboard/components/slide-renderer";
+import {
+  describeSlideElementReference,
+  type StageElementReference,
+} from "../../chalkboard/lib/element-reference";
 import { patchInteractiveHtml } from "../../chalkboard/lib/interactive-html";
 import chatStyles from "../../../app/chat/chat.module.css";
 import type { ConversationStageScene, WorkspaceStageState } from "../stage-state";
@@ -110,6 +114,7 @@ export function ChalkboardStagePane({
   isResizing,
   discussionPortalTarget,
   onSelectScene,
+  onSelectStageElement,
   onOpenClassroomInStage,
   onStageRunChanged,
   onClassroomsLoaded,
@@ -127,6 +132,7 @@ export function ChalkboardStagePane({
   isResizing: boolean;
   discussionPortalTarget: HTMLElement | null;
   onSelectScene: (item: ConversationStageScene) => void;
+  onSelectStageElement?: (reference: StageElementReference) => void;
   onOpenClassroomInStage: (classroomId: string) => void;
   onStageRunChanged?: (runId: string, classroomId: string | null) => void;
   onClassroomsLoaded?: (classrooms: SidebarClassroom[]) => void;
@@ -218,7 +224,18 @@ export function ChalkboardStagePane({
                 {stage.scene.title} · {sceneBadgeLabel(stage.scene.type)}
               </figcaption>
               {stage.scene.type === "slide" ? (
-                <SlideCanvas scene={stage.scene} highlightedElementId={null} />
+                <SlideCanvas
+                  scene={stage.scene}
+                  highlightedElementId={null}
+                  onElementClick={
+                    onSelectStageElement
+                      ? (element) =>
+                          onSelectStageElement(
+                            describeSlideElementReference(stage.scene.id, element),
+                          )
+                      : undefined
+                  }
+                />
               ) : stage.scene.type === "quiz" ? (
                 <StageQuiz scene={stage.scene} />
               ) : stage.scene.type === "interactive" ? (

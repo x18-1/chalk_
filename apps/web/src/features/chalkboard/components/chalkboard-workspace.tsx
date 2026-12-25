@@ -31,6 +31,7 @@ import { QuizScene } from "./quiz-scene";
 import { ChatPanel } from "./chat-panel";
 import { InteractiveScene } from "./interactive-scene";
 import { ClassroomImportControl } from "./classroom-import-control";
+import { ClassroomExportMenu } from "./classroom-export-menu";
 import { ClassroomGenerationControl } from "./classroom-generation-control";
 import { AppSidebar } from "../../../components/app-sidebar";
 import {
@@ -48,6 +49,11 @@ import { useClassroomRuntime, type DiscussionContext } from "../hooks/use-classr
 import { useClassroomDiscussionBridge } from "../hooks/use-classroom-discussion-bridge";
 import { useSceneNavigation } from "../hooks/use-scene-navigation";
 import { draftSceneSlots, type DraftSceneSlot } from "../lib/draft-classroom";
+import {
+  describeSlideElementReference,
+  describeWhiteboardElementReference,
+} from "../lib/element-reference";
+import type { ChalkInteractiveBridgeSession } from "../lib/observation-bridge";
 import styles from "../chalkboard.module.css";
 
 function actionLabel(action: Action | null, completed: boolean, sceneExhausted: boolean): string {
@@ -121,6 +127,7 @@ export function ChalkboardWorkspace({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const playbackRef = useRef<ChalkboardPlaybackController | null>(null);
+  const interactiveBridgeRef = useRef<ChalkInteractiveBridgeSession | null>(null);
   const {
     executor: playbackExecutor,
     settingsRef: playbackSettingsRef,
@@ -147,6 +154,9 @@ export function ChalkboardWorkspace({
       setRightPanelOpen(true);
       setRightPanelTab("chat");
       await playbackRef.current?.pause();
+    },
+    () => {
+      interactiveBridgeRef.current?.pauseMedia();
     },
   );
   const {
@@ -226,6 +236,7 @@ export function ChalkboardWorkspace({
     playbackMode: runtimeState?.mode ?? null,
     controllerRef: playbackRef,
     playbackExecutor,
+    interactiveBridgeRef,
     setLiveChalkboard,
     restorePresentation,
     syncRuntime,
@@ -420,6 +431,14 @@ export function ChalkboardWorkspace({
           <div className={styles.topTools}>
             <ClassroomGenerationControl compact onCreated={openClassroom} onPublished={openClassroom} />
             <ClassroomImportControl compact onImported={openClassroom} />
+            <ClassroomExportMenu
+              iconOnly
+              document={classroom.document}
+              classroomUrl={
+                typeof window !== "undefined" ? window.location.href : undefined
+              }
+              onNotice={setRuntimeNotice}
+            />
             <span className={styles.languageSwitch}>中</span>
             <button className={styles.iconButton} type="button" aria-label={toggleFullscreenLabel} title={toggleFullscreenLabel} onClick={() => void toggleFullscreen()}><Monitor size={15} /></button>
             <div className={styles.settingsWrap}>
@@ -454,8 +473,43 @@ export function ChalkboardWorkspace({
                 busy={busy}
                 onRetry={() => void retryGenerationScene()}
               /> : null}
-              {!selectedPendingSlot && activeScene.type === "slide" ? <MigratedSlideCanvas scene={activeScene} highlightedElementId={highlightedElementId} laserElementId={laserElementId} /> : null}
-              {!selectedPendingSlot && activeScene.type === "interactive" ? <InteractiveScene scene={activeScene} iframeRef={iframeRef} highlightTarget={highlightTarget} widgetState={widgetState} widgetAnnotation={widgetAnnotation} widgetRevealTarget={widgetRevealTarget} /> : null}
+              {!selectedPendingSlot && activeScene.type === "slide" ? <MigratedSlideCanvas
+                scene={activeScene}
+                highlightedElementId={highlightedElementId}
+                laserElementId={laserElementId}
+                onElementClick={(element) => {
+                  discussionBridge.actions.setElementReference(
+                    describeSlideElementReference(activeScene.id, element),
+                  );
+                  setRightPanelOpen(true);
+                  setRightPanelTab("chat");
+                }}
+              /> : null}
+              {!selectedPendingSlot && activeScene.type === "interactive" ? <InteractiveScene
+                scene={activeScene}
+                iframeRef={iframeRef}
+                interactiveBridgeRef={interactiveBridgeRef}
+                highlightTarget={highlightTarget}
+                widgetState={widgetState}
+                widgetAnnotation={widgetAnnotation}
+                widgetRevealTarget={widgetRevealTarget}
+                onMediaPlay={() => {
+                  void playbackRef.current?.pause();
+                  discussionSpeech.pause();
+                }}
+                onElementSelect={(selection) => {
+                  discussionBridge.actions.setElementReference({
+                    kind: "interactive_component",
+                    sceneId: selection.sceneId,
+                    elementId: selection.elementId,
+                    tagName: selection.tagName,
+                    label: `互动控件 · ${selection.label}`,
+                    ...(selection.preview ? { preview: selection.preview } : {}),
+                  });
+                  setRightPanelOpen(true);
+                  setRightPanelTab("chat");
+                }}
+              /> : null}
               {!selectedPendingSlot && activeScene.type === "quiz" && learningSession ? <QuizScene
                 key={activeScene.id}
                 scene={activeScene}
@@ -463,7 +517,17 @@ export function ChalkboardWorkspace({
                 onSubmit={(answers) => learningSession.saveQuizAttempt(activeScene.id, answers)}
               /> : null}
               {!selectedPendingSlot && activeScene.type === "pbl" ? <div className={styles.sceneEmpty}><AlertTriangle size={22} /><strong>项目式课堂暂未接入</strong><span>当前版本不会静默跳过这类场景，请返回上一页继续学习。</span></div> : null}
-              {!selectedPendingSlot && liveChalkboard.open ? <LiveChalkboardSurface elements={liveChalkboard.elements} onClose={() => setLiveChalkboard((current) => ({ ...current, open: false }))} /> : null}
+              {!selectedPendingSlot && liveChalkboard.open ? <LiveChalkboardSurface
+                elements={liveChalkboard.elements}
+                onClose={() => setLiveChalkboard((current) => ({ ...current, open: false }))}
+                onElementClick={(action) => {
+                  discussionBridge.actions.setElementReference(
+                    describeWhiteboardElementReference(activeScene.id, action),
+                  );
+                  setRightPanelOpen(true);
+                  setRightPanelTab("chat");
+                }}
+              /> : null}
             </div>
             {!selectedPendingSlot ? <PlaybackControls
               isPlaying={isPlaying}
@@ -516,6 +580,7 @@ export function ChalkboardWorkspace({
           </div>
           {rightPanelTab === "notes" ? <MigratedNotesPanel scene={activeScene} actions={activeDocumentScene?.actions ?? []} activeActionIndex={runtimeState.actionIndex} onPlayFrom={(actionIndex) => void command((controller) => controller.playFrom(activeScene.id, actionIndex))} /> : <ChatPanel
             sceneIndex={sceneIndex}
+            activeSceneId={activeScene.id}
             actionIndex={runtimeState.actionIndex}
             actionCount={activeScene.actionCount}
             discussion={classroomDiscussion.discussion?.topic ?? discussionContext?.topic ?? ""}
@@ -525,6 +590,13 @@ export function ChalkboardWorkspace({
               persona: participant.persona ?? "",
             }))}
             messages={classroomDiscussion.messages}
+            historyDiscussions={discussionBridge.state.historyDiscussions}
+            sceneTitleById={Object.fromEntries(
+              classroom.scenes.map((scene, index) => [scene.id, { order: index + 1, title: scene.title }]),
+            )}
+            suggestions={discussionBridge.state.suggestions}
+            elementReference={discussionBridge.state.elementReference}
+            sentReferences={discussionBridge.state.sentReferences}
             status={classroomDiscussion.status}
             error={classroomDiscussion.error}
             canStart={Boolean(discussionContext && classroomDiscussion.ready && !classroomDiscussion.discussion && classroomDiscussion.messages.length === 0 && classroomDiscussion.status === "idle")}
@@ -535,6 +607,11 @@ export function ChalkboardWorkspace({
             isListening={isListening}
             onDraftChange={discussionBridge.actions.setDraft}
             onSend={discussionBridge.actions.submit}
+            onClearElementReference={discussionBridge.actions.clearElementReference}
+            onSelectScene={(targetSceneId) => {
+              const target = classroom.scenes.find((candidate) => candidate.id === targetSceneId);
+              if (target) void selectScene(target.id, target.title);
+            }}
             onToggleVoice={discussionBridge.actions.toggleVoice}
             onStart={() => void classroomDiscussion.startAuthored()}
             onStop={discussionBridge.actions.stop}

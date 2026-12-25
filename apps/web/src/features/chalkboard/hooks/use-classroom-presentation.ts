@@ -27,6 +27,7 @@ export interface ClassroomPlaybackSettings {
 export function useClassroomPresentation(
   settings: ClassroomPlaybackSettings,
   onDiscussion: (input: { topic: string; prompt?: string; agentId?: string }) => void | Promise<void>,
+  onNarrationStart?: () => void,
 ) {
   const [highlightedElementId, setHighlightedElementId] = useState<string | null>(null);
   const [laserElementId, setLaserElementId] = useState<string | null>(null);
@@ -48,8 +49,10 @@ export function useClassroomPresentation(
   const effectTimerRef = useRef<number | null>(null);
   const settingsRef = useRef(settings);
   const discussionRef = useRef(onDiscussion);
+  const narrationStartRef = useRef(onNarrationStart);
 
   useEffect(() => { discussionRef.current = onDiscussion; }, [onDiscussion]);
+  useEffect(() => { narrationStartRef.current = onNarrationStart; }, [onNarrationStart]);
   useEffect(() => {
     settingsRef.current = settings;
     const video = videoRef.current;
@@ -88,6 +91,7 @@ export function useClassroomPresentation(
         utterance.onerror = finish;
         timer = window.setTimeout(finish, Math.max(15_000, Math.min(90_000, text.length * 400)));
         speechTimerRef.current = timer;
+        narrationStartRef.current?.();
         window.speechSynthesis.speak(utterance);
       });
     };

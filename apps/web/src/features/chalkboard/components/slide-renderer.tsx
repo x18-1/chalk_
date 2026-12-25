@@ -97,6 +97,38 @@ export function SlideCanvas({
     [thumbnail],
   );
 
+  const handleElementClick = useCallback(
+    (element: PPTElement, event: React.MouseEvent) => {
+      if (!onElementClick) return;
+      // When the learner clicks a borderless/decorative card background shape with no text
+      // of its own, resolve the primary text/latex element nested inside that box so "指哪问哪"
+      // points at readable content instead of an anonymous empty shape ID.
+      if (element.type === "shape" && !element.text?.content) {
+        const boxLeft = element.left;
+        const boxTop = element.top;
+        const boxRight = element.left + element.width;
+        const boxBottom = element.top + element.height;
+        const shapeArea = element.width * element.height;
+        const canvasArea = slide.viewportSize * (slide.viewportSize * slide.viewportRatio);
+        if (shapeArea > 0 && shapeArea < canvasArea * 0.45) {
+          const innerCandidate = slide.elements.find((candidate) => {
+            if (candidate.id === element.id) return false;
+            if (candidate.type !== "text" && candidate.type !== "latex") return false;
+            const cx = candidate.left + candidate.width / 2;
+            const cy = candidate.top + candidate.height / 2;
+            return cx >= boxLeft && cx <= boxRight && cy >= boxTop && cy <= boxBottom;
+          });
+          if (innerCandidate) {
+            onElementClick(innerCandidate, event);
+            return;
+          }
+        }
+      }
+      onElementClick(element, event);
+    },
+    [onElementClick, slide.elements, slide.viewportRatio, slide.viewportSize],
+  );
+
   const canvasHeight = slide.viewportSize * slide.viewportRatio;
 
   return (
@@ -114,7 +146,7 @@ export function SlideCanvas({
           renderVideo={renderVideo}
           videoInteractive={!thumbnail}
           mathPriority={thumbnail ? "background" : "normal"}
-          onElementClick={thumbnail ? undefined : onElementClick}
+          onElementClick={thumbnail ? undefined : handleElementClick}
         />
       </div>
     </div>

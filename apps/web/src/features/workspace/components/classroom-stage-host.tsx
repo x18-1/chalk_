@@ -37,6 +37,7 @@ import { QuizScene } from "../../chalkboard/components/quiz-scene";
 import { ChatPanel } from "../../chalkboard/components/chat-panel";
 import { InteractiveScene } from "../../chalkboard/components/interactive-scene";
 import { ClassroomGenerationControl } from "../../chalkboard/components/classroom-generation-control";
+import { ClassroomExportMenu } from "../../chalkboard/components/classroom-export-menu";
 import { SlideCanvas } from "../../chalkboard/components/slide-renderer";
 import { SceneRail } from "../../chalkboard/components/scene-rail";
 import { useClassroomPresentation } from "../../chalkboard/hooks/use-classroom-presentation";
@@ -45,6 +46,11 @@ import { useClassroomRuntime, type DiscussionContext } from "../../chalkboard/ho
 import { useClassroomDiscussionBridge } from "../../chalkboard/hooks/use-classroom-discussion-bridge";
 import { useSceneNavigation } from "../../chalkboard/hooks/use-scene-navigation";
 import { draftSceneSlots, type DraftSceneSlot } from "../../chalkboard/lib/draft-classroom";
+import {
+  describeSlideElementReference,
+  describeWhiteboardElementReference,
+} from "../../chalkboard/lib/element-reference";
+import type { ChalkInteractiveBridgeSession } from "../../chalkboard/lib/observation-bridge";
 import chalkboardStyles from "../../chalkboard/chalkboard.module.css";
 import styles from "../workspace-stage.module.css";
 
@@ -252,6 +258,7 @@ export function ClassroomStageHost({
   const [notesOpen, setNotesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const playbackRef = useRef<ChalkboardPlaybackController | null>(null);
+  const interactiveBridgeRef = useRef<ChalkInteractiveBridgeSession | null>(null);
   const lastAppliedFocusRef = useRef<string | null>(null);
   const onDiscussionTriggeredRef = useRef(onDiscussionTriggered);
   onDiscussionTriggeredRef.current = onDiscussionTriggered;
@@ -292,6 +299,9 @@ export function ClassroomStageHost({
       });
       onDiscussionTriggeredRef.current?.();
       await playbackRef.current?.pause();
+    },
+    () => {
+      interactiveBridgeRef.current?.pauseMedia();
     },
   );
 
@@ -377,6 +387,7 @@ export function ClassroomStageHost({
     playbackMode: runtimeState?.mode ?? null,
     controllerRef: playbackRef,
     playbackExecutor,
+    interactiveBridgeRef,
     setLiveChalkboard,
     restorePresentation,
     syncRuntime,
@@ -574,6 +585,18 @@ export function ClassroomStageHost({
           <PanelLeftOpen size={14} />
           页面
         </button>
+      ) : null}
+      {canDiscuss && classroom ? (
+        <ClassroomExportMenu
+          compact
+          document={classroom.document}
+          classroomUrl={
+            typeof window !== "undefined"
+              ? new URL(openStandaloneHref, window.location.origin).href
+              : undefined
+          }
+          onNotice={setRuntimeNotice}
+        />
       ) : null}
       {canDiscuss ? (
         <button
@@ -915,16 +938,38 @@ export function ClassroomStageHost({
                 scene={activeScene}
                 highlightedElementId={highlightedElementId}
                 laserElementId={laserElementId}
+                onElementClick={(element) => {
+                  discussionBridge.actions.setElementReference(
+                    describeSlideElementReference(activeScene.id, element),
+                  );
+                  onDiscussionTriggeredRef.current?.();
+                }}
               />
             ) : null}
             {!selectedPendingSlot && activeScene.type === "interactive" ? (
               <InteractiveScene
                 scene={activeScene}
                 iframeRef={iframeRef}
+                interactiveBridgeRef={interactiveBridgeRef}
                 highlightTarget={highlightTarget}
                 widgetState={widgetState}
                 widgetAnnotation={widgetAnnotation}
                 widgetRevealTarget={widgetRevealTarget}
+                onMediaPlay={() => {
+                  void playbackRef.current?.pause();
+                  discussionSpeech.pause();
+                }}
+                onElementSelect={(selection) => {
+                  discussionBridge.actions.setElementReference({
+                    kind: "interactive_component",
+                    sceneId: selection.sceneId,
+                    elementId: selection.elementId,
+                    tagName: selection.tagName,
+                    label: `互动控件 · ${selection.label}`,
+                    ...(selection.preview ? { preview: selection.preview } : {}),
+                  });
+                  onDiscussionTriggeredRef.current?.();
+                }}
               />
             ) : null}
             {!selectedPendingSlot && activeScene.type === "quiz" && learningSession ? (
@@ -946,6 +991,12 @@ export function ClassroomStageHost({
               <LiveChalkboardSurface
                 elements={liveChalkboard.elements}
                 onClose={() => setLiveChalkboard((current) => ({ ...current, open: false }))}
+                onElementClick={(action) => {
+                  discussionBridge.actions.setElementReference(
+                    describeWhiteboardElementReference(activeScene.id, action),
+                  );
+                  onDiscussionTriggeredRef.current?.();
+                }}
               />
             ) : null}
           </div>
@@ -1052,6 +1103,7 @@ export function ClassroomStageHost({
         ? createPortal(
             <ChatPanel
               sceneIndex={sceneIndex}
+              activeSceneId={activeScene.id}
               actionIndex={runtimeState.actionIndex}
               actionCount={activeScene.actionCount}
               discussion={
@@ -1071,6 +1123,16 @@ export function ClassroomStageHost({
                 }))
               }
               messages={classroomDiscussion.messages}
+              historyDiscussions={discussionBridge.state.historyDiscussions}
+              sceneTitleById={Object.fromEntries(
+                classroom.scenes.map((scene, index) => [
+                  scene.id,
+                  { order: index + 1, title: scene.title },
+                ]),
+              )}
+              suggestions={discussionBridge.state.suggestions}
+              elementReference={discussionBridge.state.elementReference}
+              sentReferences={discussionBridge.state.sentReferences}
               status={classroomDiscussion.status}
               error={classroomDiscussion.error}
               canStart={Boolean(
@@ -1087,6 +1149,11 @@ export function ClassroomStageHost({
               isListening={isListening}
               onDraftChange={discussionBridge.actions.setDraft}
               onSend={discussionBridge.actions.submit}
+              onClearElementReference={discussionBridge.actions.clearElementReference}
+              onSelectScene={(targetSceneId) => {
+                const target = classroom.scenes.find((candidate) => candidate.id === targetSceneId);
+                if (target) void selectScene(target.id, target.title);
+              }}
               onToggleVoice={discussionBridge.actions.toggleVoice}
               onStart={() => void classroomDiscussion.startAuthored()}
               onStop={discussionBridge.actions.stop}

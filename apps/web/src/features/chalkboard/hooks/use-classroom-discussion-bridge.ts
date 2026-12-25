@@ -27,6 +27,9 @@ import type {
 } from "../playback";
 import type { BrowserSpeechSettings } from "../../../api";
 import type { ClassroomSession } from "../lib/classroom-client";
+import { primeBrowserAudio } from "../lib/discussion-audio";
+import type { StageElementReference } from "../lib/element-reference";
+import type { ChalkInteractiveBridgeSession } from "../lib/observation-bridge";
 import { useClassroomDiscussion } from "./use-classroom-discussion";
 import { useDiscussionSpeech } from "./use-discussion-speech";
 import type { DiscussionContext } from "./use-classroom-runtime";
@@ -60,6 +63,7 @@ type UseClassroomDiscussionBridgeOptions = {
   playbackMode: RuntimeMode | null;
   controllerRef: MutableRefObject<ChalkboardPlaybackController | null>;
   playbackExecutor: PlaybackExecutor;
+  interactiveBridgeRef?: MutableRefObject<ChalkInteractiveBridgeSession | null>;
   setLiveChalkboard: Dispatch<SetStateAction<LiveChalkboardPresentationState>>;
   restorePresentation(projection: ScenePresentationState): void;
   syncRuntime(): void;
@@ -105,6 +109,7 @@ export function useClassroomDiscussionBridge({
   playbackMode,
   controllerRef,
   playbackExecutor,
+  interactiveBridgeRef,
   setLiveChalkboard,
   restorePresentation,
   syncRuntime,
@@ -114,6 +119,8 @@ export function useClassroomDiscussionBridge({
   const [draft, setDraft] = useState("");
   const [voiceStatus, setVoiceStatus] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [elementReference, setElementReference] = useState<StageElementReference | null>(null);
+  const [sentReferences, setSentReferences] = useState<Record<number, StageElementReference>>({});
   const [chalkboardActions, setChalkboardActions] = useState<Action[]>([]);
   const speechInputRef = useRef<SpeechInput | null>(null);
   const target = useMemo(() => learningSession?.discussionTarget() ?? null, [learningSession]);
@@ -123,7 +130,26 @@ export function useClassroomDiscussionBridge({
     voiceUri: speechSettings.voiceUri,
     rate: speechSettings.rate * playbackSpeed,
     volume: ttsVolume,
+    onSpeechStart: () => {
+      interactiveBridgeRef?.current?.pauseMedia();
+    },
   });
+  const handleAgentAction = useCallback(
+    (event: {
+      type: "action";
+      roundId: string;
+      messageId: string;
+      sequence: number;
+      agentId: string;
+      action: Action;
+    }) => {
+      speech.onAction(event);
+      if (event.action.type === "spotlight" && typeof event.action.elementId === "string") {
+        void playbackExecutor.spotlight(event.action.elementId);
+      }
+    },
+    [playbackExecutor, speech],
+  );
   const discussion = useClassroomDiscussion({
     target,
     sceneId: activeSceneId,
@@ -132,6 +158,7 @@ export function useClassroomDiscussionBridge({
     entryCursor: classroom?.runtime.getSnapshot() ?? null,
     onAgentStarted: speech.onAgentStarted,
     onAgentTextDelta: speech.onTextDelta,
+    onAgentAction: handleAgentAction,
     onAgentMessageCompleted: speech.onMessageCompleted,
   });
   const locked = ["streaming", "stopping", "completing"].includes(discussion.status) || speech.active;
@@ -145,6 +172,8 @@ export function useClassroomDiscussionBridge({
   useEffect(() => {
     setDraft("");
     setVoiceStatus("");
+    setElementReference(null);
+    setSentReferences({});
   }, [activeSceneId]);
 
   useEffect(() => {
@@ -200,14 +229,33 @@ export function useClassroomDiscussionBridge({
   const submit = useCallback(async (message: string) => {
     const text = message.trim();
     if (!text) return;
+    primeBrowserAudio();
+    const attachedReference = elementReference;
+    // Capture live interactive state BEFORE mutating React state so the sampled
+    // snapshot reflects the exact instant the learner submitted the question.
+    const interactiveState =
+      activeScene?.type === "interactive" && interactiveBridgeRef?.current
+        ? (await interactiveBridgeRef.current.captureObservation({ timeoutMs: 800 })) ?? undefined
+        : undefined;
+    if (attachedReference) {
+      const nextSequence = (discussion.messages.at(-1)?.sequence ?? 0) + 1;
+      setSentReferences((current) => ({ ...current, [nextSequence]: attachedReference }));
+    }
     setDraft("");
+    setElementReference(null);
     setVoiceStatus("已发送，课堂成员正在思考。");
     if (playbackMode === "playing") {
       await controllerRef.current?.pause();
       await playbackExecutor.cancel?.("student started a classroom discussion");
     }
-    await discussion.send(text).finally(() => setVoiceStatus(""));
-  }, [controllerRef, discussion, playbackExecutor, playbackMode]);
+    interactiveBridgeRef?.current?.pauseMedia();
+    await discussion
+      .send(text, {
+        ...(attachedReference ? { elementReference: attachedReference } : {}),
+        ...(interactiveState ? { interactiveState } : {}),
+      })
+      .finally(() => setVoiceStatus(""));
+  }, [activeScene?.type, controllerRef, discussion, elementReference, interactiveBridgeRef, playbackExecutor, playbackMode]);
 
   const stop = useCallback(() => {
     speech.interrupt();
@@ -215,6 +263,7 @@ export function useClassroomDiscussionBridge({
   }, [discussion, speech]);
 
   const toggleVoice = useCallback(() => {
+    primeBrowserAudio();
     if (isListening) {
       speechInputRef.current?.stop();
       return;
@@ -255,10 +304,16 @@ export function useClassroomDiscussionBridge({
       draft,
       voiceStatus,
       isListening,
+      elementReference,
+      sentReferences,
+      historyDiscussions: discussion.historyDiscussions,
+      suggestions: discussion.suggestions,
     },
     actions: {
       setDraft,
       setVoiceStatus,
+      setElementReference,
+      clearElementReference: () => setElementReference(null),
       submit,
       stop,
       complete,

@@ -1,14 +1,40 @@
 import { rewriteInteractiveLibraries } from "@chalk/chalkboard-generation/browser";
 
+import {
+  buildInteractiveBridgeScript,
+  type ChalkInteractiveBridgeIdentity,
+} from "./observation-bridge";
+
+export type PatchInteractiveHtmlOptions = {
+  assetOrigin?: string;
+  bridgeIdentity?: ChalkInteractiveBridgeIdentity;
+};
+
+function injectBeforeBodyEnd(html: string, snippet: string): string {
+  const bodyClose = html.match(/<\/body\s*>/i);
+  if (bodyClose && bodyClose.index !== undefined) {
+    return `${html.slice(0, bodyClose.index)}${snippet}${html.slice(bodyClose.index)}`;
+  }
+  return `${html}${snippet}`;
+}
+
 /**
- * Keep OpenMAIC interactive documents at the iframe's actual viewport size and
+ * Keep OpenMAIC interactive documents at the iframe's actual viewport size,
  * rewrite recognized CDN / relative `/vendor/interactive/` library URLs to the
- * deployment-hosted absolute base so sandboxed `srcDoc` frames (`null` origin)
- * load KaTeX, Three.js, Chart.js, and Tailwind without external network access.
+ * deployment-hosted absolute base, and optionally inject the controlled
+ * observation/media/error bridge while preserving the opaque iframe sandbox.
  */
-export function patchInteractiveHtml(html: string, assetOrigin?: string): string {
+export function patchInteractiveHtml(
+  html: string,
+  originOrOptions?: string | PatchInteractiveHtmlOptions,
+): string {
+  const options: PatchInteractiveHtmlOptions =
+    typeof originOrOptions === "string"
+      ? { assetOrigin: originOrOptions }
+      : (originOrOptions ?? {});
+
   const origin = (
-    assetOrigin ??
+    options.assetOrigin ??
     (typeof window !== "undefined" && window.location.origin && window.location.origin !== "null"
       ? window.location.origin
       : "")
@@ -28,9 +54,16 @@ html,body{width:100%;height:100%;margin:0;padding:0;overflow-x:hidden;overflow-y
 body{min-height:100vh;}
 </style>`;
   const head = rewritten.match(/<head[^>]*>/i);
-  if (!head || head.index === undefined) return `${css}${rewritten}`;
-  const insertionPoint = head.index + head[0].length;
-  return `${rewritten.slice(0, insertionPoint)}${css}${rewritten.slice(insertionPoint)}`;
+  let patched =
+    !head || head.index === undefined
+      ? `${css}${rewritten}`
+      : `${rewritten.slice(0, head.index + head[0].length)}${css}${rewritten.slice(head.index + head[0].length)}`;
+
+  if (options.bridgeIdentity) {
+    patched = injectBeforeBodyEnd(patched, buildInteractiveBridgeScript(options.bridgeIdentity));
+  }
+
+  return patched;
 }
 
 export type InteractiveWidgetMessage =

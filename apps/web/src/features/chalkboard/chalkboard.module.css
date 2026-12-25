@@ -10,7 +10,7 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .classroom { display: flex; min-width: 0; min-height: 100vh; flex-direction: column; }
 .topBar { display: flex; min-height: 72px; padding: 0 24px; align-items: center; gap: 14px; background: var(--chalk-paper); border-bottom: 1px solid var(--chalk-border); }
 .courseHeading { min-width: 0; flex: 1; }
-.courseHeading > span { color: var(--chalk-clay-hover); font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.courseHeading > span { display: block; overflow: hidden; color: var(--chalk-clay-hover); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-overflow: ellipsis; white-space: nowrap; }
 .courseHeading h1 { max-width: 52ch; margin: 1px 0 0; overflow: hidden; color: var(--chalk-ink); font-family: var(--chalk-display); font-size: 18px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .topStatus { display: inline-flex; flex: none; align-items: center; gap: 7px; color: var(--chalk-success); font-size: 11px; font-weight: 600; }
 .saveStatus { flex: none; color: var(--chalk-stone); font-size: 10px; font-weight: 500; white-space: nowrap; }
@@ -79,7 +79,11 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .canvasShape { opacity: .96; overflow: visible; display: block; }
 .canvasLine { overflow: visible; display: block; pointer-events: none; }
 
-.interactiveFrameWrap { width: min(100%, 950px); height: min(100%, 640px); min-height: 420px; overflow: hidden; background: #fff; border: 1px solid var(--chalk-border); border-radius: 10px; box-shadow: var(--chalk-shadow-working); }
+.interactiveFrameWrap { position: relative; display: flex; flex-direction: column; width: min(100%, 950px); height: min(100%, 640px); min-height: 420px; overflow: hidden; background: #fff; border: 1px solid var(--chalk-border); border-radius: 10px; box-shadow: var(--chalk-shadow-working); }
+.interactiveErrorBanner { display: flex; padding: 8px 12px; align-items: center; gap: 8px; color: var(--chalk-clay-hover); font-size: 12px; background: #fdf3ed; border-bottom: 1px solid #ecd3c7; }
+.interactiveErrorBanner span { flex: 1; min-width: 0; }
+.interactiveErrorBanner button { display: inline-flex; min-height: 26px; padding: 0 9px; align-items: center; gap: 4px; color: var(--chalk-ink); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; background: var(--chalk-paper); border: 1px solid var(--chalk-border); border-radius: 6px; }
+.interactiveErrorBanner button:hover { border-color: var(--chalk-clay); color: var(--chalk-clay-hover); }
 .interactiveFrame { width: 100%; height: 100%; border: 0; background: #fff; }
 .sceneEmpty { display: flex; width: min(100%, 520px); min-height: 220px; padding: 24px; align-items: center; justify-content: center; gap: 8px; color: var(--chalk-stone); flex-direction: column; background: var(--chalk-paper); border: 1px dashed var(--chalk-border); border-radius: 10px; text-align: center; }
 .sceneEmpty svg { color: var(--chalk-clay); }
@@ -409,6 +413,16 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .voiceStatus { display: block; margin-top: 5px; color: var(--chalk-stone); font-size: 10px; }
 .warningSection { margin: 0 22px 12px; }
 .settingsWrap { position: relative; }
+.exportMenuWrap { position: relative; display: inline-flex; align-items: center; }
+.exportCompactButton, .exportActionButton { display: inline-flex; min-height: 30px; padding: 0 10px; align-items: center; gap: 5px; color: var(--chalk-ink); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; background: var(--chalk-paper); border: 1px solid var(--chalk-border); border-radius: 6px; transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease; }
+.exportCompactButton:hover:not(:disabled), .exportActionButton:hover:not(:disabled) { color: var(--chalk-clay-hover); background: #fdf3ed; border-color: #d9a48d; }
+.exportCompactButton:disabled, .exportActionButton:disabled { opacity: 0.55; cursor: not-allowed; }
+.exportPopover { position: absolute; z-index: 40; top: calc(100% + 6px); right: 0; width: 256px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--chalk-paper); border: 1px solid var(--chalk-border); border-radius: 10px; box-shadow: var(--chalk-shadow-popover); }
+.exportMenuItem { display: flex; width: 100%; padding: 8px 9px; align-items: flex-start; gap: 9px; color: var(--chalk-ink); font: inherit; text-align: left; cursor: pointer; background: transparent; border: 0; border-radius: 7px; transition: background-color 120ms ease; }
+.exportMenuItem:hover { background: var(--chalk-paper-soft); }
+.exportMenuItem svg { margin-top: 2px; flex: none; color: var(--chalk-clay); }
+.exportMenuItem strong { display: block; font-size: 12px; font-weight: 600; line-height: 1.3; color: var(--chalk-ink); }
+.exportMenuItem small { display: block; margin-top: 2px; font-size: 10px; line-height: 1.35; color: var(--chalk-stone); }
 .classroomSettings { position: absolute; z-index: 40; top: 39px; right: 0; width: 220px; padding: 13px; color: var(--chalk-ink-soft); background: var(--chalk-paper); border: 1px solid var(--chalk-border); border-radius: 8px; box-shadow: var(--chalk-shadow-popover); }
 .classroomSettings label { display: flex; align-items: center; gap: 7px; color: var(--chalk-ink); font-size: 12px; }
 .classroomSettings input { accent-color: var(--chalk-clay); }
@@ -459,6 +473,23 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .chatSpeechStatus button:hover { color: var(--chalk-paper); background: var(--chalk-clay); }
 .chatEmpty { padding: 12px 0; margin: 0; color: var(--chalk-stone); font-size: 12px; line-height: 1.6; }
 .chatMessageList { display: flex; min-height: 0; padding: 12px 10px; overflow-y: auto; flex: 1; flex-direction: column; gap: 10px; }
+.chatHistoryGroup { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--chalk-border-light); }
+.chatHistoryHeading { display: flex; align-items: center; gap: 5px; color: var(--chalk-stone); font-size: 10px; font-weight: 600; }
+.chatHistoryCard { overflow: hidden; background: var(--chalk-paper); border: 1px solid var(--chalk-border-light); border-radius: 9px; }
+.chatHistoryCardActive { border-color: #ecd3c7; background: #fffaf6; }
+.chatHistoryHeader { display: flex; width: 100%; min-height: 34px; padding: 6px 9px; align-items: center; gap: 6px; color: var(--chalk-ink); font: inherit; font-size: 11px; text-align: left; cursor: pointer; background: transparent; border: 0; }
+.chatHistoryHeader:hover { background: var(--chalk-paper-soft); }
+.chatHistoryActiveDot { width: 7px; height: 7px; flex: none; background: var(--chalk-clay); border-radius: 50%; }
+.chatHistoryDoneIcon { flex: none; color: var(--chalk-stone); }
+.chatHistorySceneTag { flex: none; padding: 1px 6px; color: var(--chalk-clay-hover); font-size: 9px; font-weight: 600; background: #fdf3ed; border: 1px solid #ecd3c7; border-radius: 999px; }
+.chatHistoryTitle { flex: 1; min-width: 0; overflow: hidden; color: var(--chalk-ink-soft); font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.chatHistoryCount { flex: none; color: var(--chalk-stone); font-size: 10px; font-variant-numeric: tabular-nums; }
+.chatHistoryChevron { flex: none; color: var(--chalk-stone); transition: transform 160ms ease; }
+.chatHistoryChevronOpen { transform: rotate(180deg); }
+.chatHistoryBody { display: flex; flex-direction: column; gap: 8px; padding: 8px 9px 10px; border-top: 1px solid var(--chalk-border-light); background: var(--chalk-paper); }
+.chatHistoryFooter { display: flex; justify-content: flex-end; padding-top: 4px; }
+.chatHistoryJumpBtn { display: inline-flex; min-height: 26px; padding: 0 9px; align-items: center; gap: 4px; color: var(--chalk-clay-hover); font: inherit; font-size: 10px; font-weight: 600; cursor: pointer; background: #fdf3ed; border: 1px solid #ecd3c7; border-radius: 6px; }
+.chatHistoryJumpBtn:hover { background: #fae7dc; border-color: var(--chalk-clay); }
 .chatMessage { display: flex; align-items: flex-start; gap: 8px; }
 .chatMessage p { margin: 0; color: var(--chalk-ink-soft); font-size: 12px; line-height: 1.7; }
 .chatPromptIcon { display: grid; width: 22px; height: 22px; flex: none; color: var(--chalk-paper); font-size: 11px; font-weight: 700; place-items: center; background: var(--chalk-ink); border-radius: 6px; }
@@ -469,6 +500,9 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .chatStartButton { display: inline-flex; min-height: 29px; padding: 0 9px; margin-top: 8px; align-items: center; color: var(--chalk-paper); font: inherit; font-size: 10px; font-weight: 600; cursor: pointer; background: var(--chalk-ink); border: 0; border-radius: 6px; }
 .chatStartButton:hover:not(:disabled) { background: var(--chalk-clay-hover); }
 .chatMessageStudent { justify-content: flex-end; }
+.chatMessageStudentBody { display: flex; min-width: 0; max-width: calc(100% - 30px); flex-direction: column; align-items: flex-end; gap: 4px; }
+.chatMessageRefBadge { display: inline-flex; max-width: 100%; padding: 2px 7px; align-items: center; gap: 4px; color: var(--chalk-clay-hover); font-size: 10px; line-height: 1.35; background: #fdf3ed; border: 1px solid #ecd3c7; border-radius: 999px; }
+.chatMessageRefBadge span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chatMessageStudent p { padding: 7px 9px; color: var(--chalk-ink); background: #f3eee8; border-radius: 8px 8px 2px 8px; }
 .chatMessageAgent > div { min-width: 0; }
 .chatMessageAgent strong { display: flex; margin-bottom: 3px; align-items: baseline; gap: 6px; color: var(--chalk-ink); font-size: 11px; }
@@ -482,6 +516,13 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .chatError button { display: inline-flex; min-height: 28px; padding: 3px 7px; flex: none; align-items: center; gap: 4px; color: var(--chalk-danger); font: inherit; cursor: pointer; background: var(--chalk-paper); border: 1px solid #e6c5c1; border-radius: 6px; }
 .studentAvatarSmall { display: grid; width: 22px; height: 22px; flex: none; color: var(--chalk-ink); font-size: 10px; place-items: center; background: #e8ddd1; border-radius: 6px; }
 .chatVoiceStatus { padding: 0 4px 7px; color: var(--chalk-stone); font-size: 9px; }
+.chatSuggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 8px; }
+.chatSuggestionChip { display: inline-flex; min-height: 28px; max-width: 100%; padding: 4px 10px; align-items: center; color: var(--chalk-ink); font: inherit; font-size: 11px; line-height: 1.35; text-align: left; cursor: pointer; background: var(--chalk-paper); border: 1px solid var(--chalk-border); border-radius: 999px; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease; }
+.chatSuggestionChip:hover { color: var(--chalk-clay-hover); background: #fdf3ed; border-color: #d9a48d; }
+.chatElementRefChip { display: flex; margin: 0 0 6px; padding: 5px 8px; align-items: center; gap: 6px; color: var(--chalk-clay-hover); font-size: 11px; background: #fdf3ed; border: 1px solid #ecd3c7; border-radius: 7px; }
+.chatElementRefChip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatElementRefChip button { display: grid; width: 20px; height: 20px; padding: 0; flex: none; place-items: center; color: var(--chalk-stone); cursor: pointer; background: transparent; border: 0; border-radius: 4px; }
+.chatElementRefChip button:hover { color: var(--chalk-ink); background: rgba(43, 41, 38, 0.06); }
 .chatComposer { display: flex; min-height: 42px; padding: 0 6px; flex: none; align-items: center; gap: 4px; background: var(--chalk-paper-soft); border: 1px solid var(--chalk-border); border-radius: 7px; }
 .chatComposer input { min-width: 0; flex: 1; color: var(--chalk-stone); font-size: 11px; background: transparent; border: 0; outline: 0; }
 .chatComposer button { display: grid; width: 26px; height: 26px; padding: 0; color: var(--chalk-stone-light); place-items: center; background: transparent; border: 0; }
@@ -604,6 +645,8 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 .liveChalkboardStage { position: relative; width: min(100%, 177.7778cqh); aspect-ratio: 16 / 9; overflow: hidden; background-color: var(--chalk-paper); background-image: radial-gradient(var(--chalk-border-light) 1px, transparent 1px); background-size: 22px 22px; box-shadow: inset 0 0 0 1px var(--chalk-border-light); }
 .liveChalkboardStage > svg { position: absolute; z-index: 1; width: 100%; height: 100%; color: var(--chalk-ink); pointer-events: none; inset: 0; }
 .liveChalkboardAuthoredLayer { position: absolute; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; }
+.liveChalkboardHitTarget { position: absolute; z-index: 3; padding: 0; pointer-events: auto; cursor: pointer; background: transparent; border: 1px solid transparent; border-radius: 6px; transition: border-color 140ms ease, background-color 140ms ease; }
+.liveChalkboardHitTarget:hover, .liveChalkboardHitTarget:focus-visible { outline: none; background: rgba(193, 95, 60, 0.06); border-color: rgba(193, 95, 60, 0.45); }
 .liveChalkboardAuthoredElement { position: absolute; min-width: 80px; box-sizing: border-box; padding: 8px 10px; overflow: auto; color: var(--chalk-ink); font-size: clamp(12px, 1.5vw, 22px); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(255, 253, 249, .9); border: 1px solid var(--chalk-border-light); border-radius: 6px; animation: liveChalkboardWriteIn .24s ease-out both; }
 .liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_text"], .liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_latex"] { overflow: hidden; background: rgba(255, 253, 249, .9); border-color: transparent; }
 .liveChalkboardAuthoredElement[data-chalkboard-type="wb_draw_code"] { padding: 0; overflow: hidden; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: clamp(10px, 1.2vw, 16px); background: #292826; border-color: #3b3936; }
@@ -644,6 +687,9 @@ FORM: OpenMAIC playback chrome translated into Chalk's operating desk language.
 @media (max-width: 1360px) {
   .chalkboardWorkspace { grid-template-columns: 200px minmax(0, 1fr) 336px; }
   .chalkboardWorkspace.pagePanelClosed { grid-template-columns: 200px minmax(0, 1fr) 44px; }
+  .topBar { padding: 0 14px; gap: 10px; }
+  .topTools { gap: 4px; }
+  .topStatus { margin-left: 4px; padding-left: 8px; }
   .stageId { display: none; }
 }
 

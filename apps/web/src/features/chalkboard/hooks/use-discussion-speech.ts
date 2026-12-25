@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ClassroomDiscussionMessage, ClassroomDiscussionStreamEvent } from "../../../api";
+import { takeDiscussionSpeechSegment } from "../lib/discussion-audio";
 
 type SpeechSettings = {
   enabled: boolean;
@@ -10,10 +11,12 @@ type SpeechSettings = {
   voiceUri: string | null;
   rate: number;
   volume: number;
+  onSpeechStart?: () => void;
 };
 
 type AgentStartedEvent = Extract<ClassroomDiscussionStreamEvent, { type: "agent_started" }>;
 type TextDeltaEvent = Extract<ClassroomDiscussionStreamEvent, { type: "text_delta" }>;
+type ActionEvent = Extract<ClassroomDiscussionStreamEvent, { type: "action" }>;
 
 type SpeechSegment = {
   messageId: string;
@@ -39,18 +42,6 @@ const IDLE_STATE: DiscussionSpeechState = {
   speakerName: null,
   queuedSegments: 0,
 };
-
-function takeSealedSpeech(text: string) {
-  let boundary = -1;
-  for (let index = 0; index < text.length; index += 1) {
-    if (/[。！？!?；;\n]/u.test(text[index] ?? "")) boundary = index;
-  }
-  if (boundary < 0) return { sealed: "", pending: text };
-  return {
-    sealed: text.slice(0, boundary + 1).trim(),
-    pending: text.slice(boundary + 1),
-  };
-}
 
 function agentVoice(
   voices: readonly SpeechSynthesisVoice[],
@@ -130,6 +121,7 @@ export function useDiscussionSpeech(settings: SpeechSettings) {
     utterance.onend = finish;
     utterance.onerror = finish;
     timerRef.current = window.setTimeout(finish, Math.max(60_000, Math.min(180_000, segment.text.length * 650)));
+    current.onSpeechStart?.();
     window.speechSynthesis.speak(utterance);
   };
 
@@ -156,9 +148,21 @@ export function useDiscussionSpeech(settings: SpeechSettings) {
     if (!message) return;
     message.received += event.delta;
     message.pending += event.delta;
-    const next = takeSealedSpeech(message.pending);
+    const next = takeDiscussionSpeechSegment(message.pending);
     message.pending = next.pending;
     if (next.sealed) enqueue({ ...message, text: next.sealed });
+  }, [enqueue]);
+
+  // Split discussion speech at whiteboard drawing / spotlight boundaries so narration
+  // stays synchronized with visual updates instead of buffering across drawings.
+  const onAction = useCallback((event: ActionEvent) => {
+    const message = messagesRef.current.get(event.messageId);
+    if (!message || !message.pending.trim()) return;
+    const actionType = event.action.type;
+    if (!actionType.startsWith("wb_") && actionType !== "spotlight") return;
+    const flushed = takeDiscussionSpeechSegment(message.pending, { flushAll: true });
+    message.pending = flushed.pending;
+    if (flushed.sealed) enqueue({ ...message, text: flushed.sealed });
   }, [enqueue]);
 
   const onMessageCompleted = useCallback((message: ClassroomDiscussionMessage) => {
@@ -218,6 +222,7 @@ export function useDiscussionSpeech(settings: SpeechSettings) {
     active: state.phase !== "idle" || state.queuedSegments > 0,
     onAgentStarted,
     onTextDelta,
+    onAction,
     onMessageCompleted,
     interrupt,
     pause,

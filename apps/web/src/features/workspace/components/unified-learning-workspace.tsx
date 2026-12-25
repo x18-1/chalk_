@@ -23,6 +23,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Crosshair,
   FileText,
   Layers,
   List,
@@ -91,6 +92,10 @@ import {
 import { ChatStageCard } from "./chat-stage-card";
 import { ChalkboardStagePane } from "./chalkboard-stage-pane";
 import type { ClassroomStageMeta } from "./classroom-stage-host";
+import {
+  formatElementReferenceForChat,
+  type StageElementReference,
+} from "../../chalkboard/lib/element-reference";
 import {
   extractAskUserFromToolDetails,
   fallbackToolLabel,
@@ -564,6 +569,7 @@ export function UnifiedLearningWorkspace() {
   const [showMediaMenu, setShowMediaMenu] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [attachedFile, setAttachedFile] = useState<AttachedFile | null>(null);
+  const [stageElementRef, setStageElementRef] = useState<StageElementReference | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<ChatFailure | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
@@ -1063,8 +1069,12 @@ export function UnifiedLearningWorkspace() {
 
   async function sendMessage(event?: React.FormEvent, retryText?: string) {
     event?.preventDefault();
-    const text = (retryText ?? draft).trim();
-    if (!text || !canSend) return;
+    const rawText = (retryText ?? draft).trim();
+    if (!rawText || !canSend) return;
+    const activeElementRef = retryText ? null : stageElementRef;
+    const text = activeElementRef
+      ? formatElementReferenceForChat(activeElementRef, rawText)
+      : rawText;
     if (attachedFile?.status === "uploading") {
       setNotice("附件仍在上传，请稍候");
       return;
@@ -1096,6 +1106,7 @@ export function UnifiedLearningWorkspace() {
     updateConversationMessages(conversationId, (current) => [...current, studentMessage]);
     setDraft("");
     setAttachedFile(null);
+    setStageElementRef(null);
     setReferencesByConversation((current) => ({ ...current, [conversationId]: [] }));
     await watchRun(conversationId, {
       input: {
@@ -1975,6 +1986,25 @@ export function UnifiedLearningWorkspace() {
                   </button>
                 </div>
               )}
+              {stageElementRef && (
+                <div
+                  className={styles.attachmentChip}
+                  role="status"
+                  aria-label={`已选中右侧黑板元素：${stageElementRef.label}`}
+                >
+                  <Crosshair size={14} />
+                  <span title={stageElementRef.preview ?? stageElementRef.label}>
+                    针对「{stageElementRef.label}」提问
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="取消元素引用"
+                    onClick={() => setStageElementRef(null)}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
               {attachedFile && (
                 <div className={styles.attachmentChip}>
                   <FileText size={14} />
@@ -2011,7 +2041,7 @@ export function UnifiedLearningWorkspace() {
                       ref={fileInputRef}
                       className="srOnly"
                       type="file"
-                      accept="image/*,.pdf"
+                      accept="image/*,.pdf,.pptx"
                       onChange={handleAttachment}
                     />
                     <button
@@ -2314,13 +2344,18 @@ export function UnifiedLearningWorkspace() {
             isFullscreen={stageFullscreen}
             isResizing={isResizing}
             discussionPortalTarget={discussionPortalTarget}
-            onSelectScene={(item) =>
+            onSelectScene={(item) => {
+              setStageElementRef(null);
               setStageForKey(activeStageKey, {
                 kind: "scene",
                 toolCallId: item.toolCallId,
                 scene: item.scene,
-              })
-            }
+              });
+            }}
+            onSelectStageElement={(reference) => {
+              setStageElementRef(reference);
+              setLeftTab("chat");
+            }}
             onOpenClassroomInStage={openClassroomOnStage}
             onStageRunChanged={(nextRunId, nextClassroomId) => {
               setStageForKey(activeStageKey, {

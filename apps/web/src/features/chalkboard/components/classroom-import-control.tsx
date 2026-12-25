@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { AlertTriangle, LoaderCircle, Upload, X } from "lucide-react";
 
 import { classroomImportErrorMessage, classroomsApi } from "../../../api";
+import { convertPptxFileToChalkArchive } from "../lib/pptx-import";
 import styles from "../chalkboard.module.css";
 
 const MAX_ARCHIVE_BYTES = 32 * 1_024 * 1_024;
@@ -25,11 +26,14 @@ export function ClassroomImportControl({ compact = false, onImported }: Classroo
 
   async function importFile(file: File) {
     const filename = file.name.trim();
-    if (!/\.(chalk|maic)\.zip$/i.test(filename)) {
+    const isPptx = /\.pptx$/i.test(filename);
+    const isArchive = /\.(chalk|maic)\.zip$/i.test(filename);
+
+    if (!isPptx && !isArchive) {
       setStatus({
         kind: "error",
         filename,
-        message: "请选择以 .chalk.zip 或 .maic.zip 结尾的课堂归档。",
+        message: "请选择 .pptx 演示文稿，或以 .chalk.zip / .maic.zip 结尾的课堂归档。",
       });
       return;
     }
@@ -37,14 +41,31 @@ export function ClassroomImportControl({ compact = false, onImported }: Classroo
       setStatus({
         kind: "error",
         filename,
-        message: "归档超过 32 MiB，请移除不必要的媒体后重试。",
+        message: "文件超过 32 MiB，请压缩或移除不必要的媒体后重试。",
       });
       return;
     }
 
-    setStatus({ kind: "uploading", filename, message: "正在上传并校验课堂内容…" });
+    setStatus({
+      kind: "uploading",
+      filename,
+      message: isPptx ? "正在浏览器端解析 PPTX 幻灯片与公式…" : "正在上传并校验课堂内容…",
+    });
     try {
-      const result = await classroomsApi.importArchive(file);
+      let uploadTarget = file;
+      if (isPptx) {
+        const converted = await convertPptxFileToChalkArchive(file);
+        if (converted.archiveFile.size > MAX_ARCHIVE_BYTES) {
+          throw new Error("转换后的课堂归档超过 32 MiB，请精简 PPTX 媒体后重试。");
+        }
+        uploadTarget = converted.archiveFile;
+        setStatus({
+          kind: "uploading",
+          filename,
+          message: `已解析 ${converted.slideCount} 页幻灯片，正在保存到课堂…`,
+        });
+      }
+      const result = await classroomsApi.importArchive(uploadTarget);
       setStatus(null);
       onImported(result.classroom.id);
     } catch (error) {
@@ -57,7 +78,7 @@ export function ClassroomImportControl({ compact = false, onImported }: Classroo
       ref={inputRef}
       className={styles.visuallyHidden}
       type="file"
-      accept=".chalk.zip,.maic.zip,application/zip"
+      accept=".pptx,.chalk.zip,.maic.zip,application/zip,application/vnd.openxmlformats-officedocument.presentationml.presentation"
       aria-label="选择课堂归档"
       onChange={(event) => {
         const file = event.target.files?.[0];
@@ -70,12 +91,12 @@ export function ClassroomImportControl({ compact = false, onImported }: Classroo
       type="button"
       disabled={status?.kind === "uploading"}
       aria-busy={status?.kind === "uploading"}
-      aria-label={compact ? "导入课堂" : undefined}
-      title={compact ? "导入课堂" : undefined}
+      aria-label={compact ? "导入 PPTX 或课堂" : undefined}
+      title={compact ? "导入 PPTX 或课堂 (.pptx / .chalk.zip)" : undefined}
       onClick={() => inputRef.current?.click()}
     >
       {status?.kind === "uploading" ? <LoaderCircle className={styles.importSpinner} size={15} /> : <Upload size={15} />}
-      {!compact ? <span>导入课堂</span> : null}
+      {!compact ? <span>导入 PPTX / 课堂</span> : null}
     </button>
     {status ? <aside
       className={`${styles.importNotice} ${status.kind === "error" ? styles.importNoticeError : ""}`}

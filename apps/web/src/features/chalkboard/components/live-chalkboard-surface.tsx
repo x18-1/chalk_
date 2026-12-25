@@ -49,9 +49,11 @@ function elementKey(action: Action) {
 export function LiveChalkboardSurface({
   elements,
   onClose,
+  onElementClick,
 }: {
   elements: readonly Action[];
   onClose: () => void;
+  onElementClick?: (action: Action) => void;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -71,7 +73,7 @@ export function LiveChalkboardSurface({
   }, []);
 
   const mapped = useMemo(() => {
-    const entries: Array<{ key: string; actionType: string; element: PPTElement }> = [];
+    const entries: Array<{ key: string; action: Action; actionType: string; element: PPTElement }> = [];
     for (const action of elements) {
       const element = liveChalkboardActionToElement(action, {
         defaultTextColor: BOARD_THEME.fontColor,
@@ -79,7 +81,7 @@ export function LiveChalkboardSurface({
         renderLatexHtml: renderSafeLatexHtml,
       });
       if (element) {
-        entries.push({ key: elementKey(action), actionType: action.type, element });
+        entries.push({ key: elementKey(action), action, actionType: action.type, element });
       }
     }
     return entries;
@@ -146,6 +148,7 @@ export function LiveChalkboardSurface({
                 <div
                   key={entry.key}
                   data-chalkboard-type={entry.actionType}
+                  data-chalkboard-element-id={entry.key}
                   role={entry.element.type === "latex" && entry.element.latex ? "img" : undefined}
                   aria-label={
                     entry.element.type === "latex" && entry.element.latex
@@ -162,6 +165,29 @@ export function LiveChalkboardSurface({
                     selectable={entry.element.type === "text" || entry.element.type === "code"}
                     idPrefix="live-chalkboard-element-"
                   />
+                  {onElementClick ? (
+                    <button
+                      type="button"
+                      className={styles.liveChalkboardHitTarget}
+                      aria-label={`针对板书元素“${entry.key}”提问`}
+                      title="点击针对此板书内容提问"
+                      style={{
+                        left: entry.element.left,
+                        top: entry.element.top,
+                        width: Math.max(entry.element.width ?? 120, 40),
+                        height: Math.max(
+                          "height" in entry.element && typeof entry.element.height === "number"
+                            ? entry.element.height
+                            : 44,
+                          32,
+                        ),
+                      }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onElementClick(entry.action);
+                      }}
+                    />
+                  ) : null}
                 </div>
               ))}
             </SlideRendererProvider>

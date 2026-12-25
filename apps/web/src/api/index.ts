@@ -61,8 +61,11 @@ export {
   classroomDiscussionsApi,
   classroomDiscussionErrorMessage,
   type ClassroomDiscussion,
+  type ClassroomDiscussionElementReference,
+  type ClassroomDiscussionInteractiveState,
   type ClassroomDiscussionMessage,
   type ClassroomDiscussionParticipant,
+  type ClassroomDiscussionRoundInput,
   type ClassroomDiscussionStreamEvent,
   type ClassroomDiscussionTarget,
 } from './classroom-discussions';
